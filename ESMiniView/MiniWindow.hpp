@@ -1,0 +1,170 @@
+#pragma once
+
+#include "MapView.hpp"
+#include "PickerList.hpp"
+#include "Profile.hpp"
+#include "SceneLoader.hpp"
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace ESMiniView
+{
+
+class MiniWindow;
+
+// What a mini window needs from the plugin around it.
+class MiniWindowHost
+{
+public:
+	virtual std::vector<MiniWindow*> Windows() = 0;			// all of them, by number
+	virtual void NewWindow(const MiniWindow& beside) = 0;	// for another view of the same profile
+	virtual void RemoveWindow(MiniWindow& window) = 0;		// it is hidden now and deleted later
+	virtual std::string ActiveProfile() = 0;	// the profile EuroScope is running, or empty
+	virtual void RefreshTraffic() = 0;			// hand every window a new snapshot
+	virtual UINT TrafficDelay() = 0;			// ms to gather updates before the next one
+	virtual void SettingsChanged() = 0;			// something in Settings() is different now
+	virtual void Tell(const std::string& message) = 0;
+
+protected:
+	~MiniWindowHost() = default;
+};
+
+struct WindowSettings
+{
+	std::string name;					// given by the user, may be empty
+	RECT place = { 60, 100, 540, 480 };	// from the corner of EuroScope's client area
+	bool shown = true;
+	bool collapsed = false;
+	std::string profile;
+	std::string view;
+	MapPosition position;
+	bool aircraft = true;
+	bool tags = true;
+};
+
+// One mini radar window. It floats over EuroScope's main window, moves along with it and
+// stays inside it, and never takes the keyboard away from it.
+//
+// It is a window of its own rather than a drawing on the radar screen, so it works over any
+// display type and there can be any number of them.
+class MiniWindow
+{
+public:
+	MiniWindow(int number, HWND owner, const WindowSettings& settings, MiniWindowHost& host);
+	~MiniWindow();
+	MiniWindow(const MiniWindow&) = delete;
+	MiniWindow& operator=(const MiniWindow&) = delete;
+
+	int Number() const { return m_Number; }	// stays the same for the life of the window
+	WindowSettings Settings() const;
+	std::string Title() const;				// its name, or what it shows
+
+	bool IsShown() const { return m_Shown; }
+	void Show(bool show);
+	void Rename(const std::string& name);
+	void Reset(const RECT& place);
+	void Reload();
+	void Redraw() const;
+
+	// Traffic is only collected while a window shows some.
+	bool WantsTraffic() const;
+	int HistoryDots() const;
+	void SetTraffic(std::shared_ptr<const Traffic> traffic);
+	void RequestTraffic();
+
+private:
+	enum class Page { Profiles, Views, Loading, Failed, Map };
+	enum class Part { None, Bar, Menu, Collapse, Close, Body, Edge };
+	enum class Drag { None, Move, Size, Pan };
+
+	struct Hit
+	{
+		Part part = Part::None;
+		int horizontal = 0;	// -1 left edge, 1 right edge
+		int vertical = 0;	// -1 top edge, 1 bottom edge
+	};
+
+	static LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
+	static void CALLBACK OwnerMoved(HWINEVENTHOOK hook, DWORD event, HWND window, LONG object, LONG child, DWORD thread, DWORD time);
+	static HINSTANCE Module();
+	static void Attach(MiniWindow* window);
+	static void Detach(MiniWindow* window);
+
+	LRESULT Handle(UINT message, WPARAM wParam, LPARAM lParam);
+
+	RECT ClientOfOwner() const;
+	void Place();
+	void Raise();
+	RECT BodyRect() const;
+	RECT ButtonRect(Part part) const;
+	Hit HitTest(POINT point) const;
+	void SetCursorFor(const Hit& hit) const;
+
+	void Paint(HDC target);
+	void PaintFrame(HDC dc, const RECT& client);
+
+	void Press(POINT point, bool left);
+	void Move(POINT point);
+	void Release(POINT point, bool left);
+	void EndDrag();
+	void Wheel(POINT point, int delta);
+	void SetCollapsed(bool collapsed);
+	void Hide();
+
+	void Open(const MapPosition& position);
+	void OpenPicker();
+	void ShowProfiles();
+	void ShowViews(const std::string& profile);
+	void BrowseProfile();
+	void Pick(int id);
+	void LoadView(const std::string& view, const MapPosition& position);
+	void Loaded();
+	void ShowMenu(POINT point);
+
+	void Changed();
+
+	MiniWindowHost& m_Host;
+	const int m_Number;
+	HWND m_Owner;
+	HWND m_Window = NULL;
+	HFONT m_Font = NULL;
+	HFONT m_Bold = NULL;
+
+	std::string m_Name;
+	RECT m_Place;
+	bool m_Shown = true;
+	bool m_Collapsed = false;
+
+	Page m_Page = Page::Profiles;
+	PickerList m_Picker;
+	std::vector<std::string> m_Profiles;	// what the picker rows refer to
+	std::vector<ViewReference> m_Views;
+	std::string m_Folder;					// where the profiles are listed from
+	std::string m_Browsing;					// profile whose views are listed
+	std::string m_Profile;					// profile and view of the map
+	std::string m_View;
+	std::string m_LastNote;
+
+	MapView m_Map;
+	MapPosition m_Position;					// where to put the map once it is loaded
+	SceneLoader m_Loader;
+
+	Hit m_Hover;
+	Drag m_Drag = Drag::None;
+	Hit m_DragHit;
+	bool m_DragLeft = true;
+	bool m_Dragged = false;
+	POINT m_DragFrom = { 0, 0 };
+	RECT m_DragPlace = { 0, 0, 0, 0 };
+	int m_Wheel = 0;
+	bool m_TrafficDue = false;
+};
+
+} // namespace ESMiniView

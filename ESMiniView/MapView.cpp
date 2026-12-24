@@ -1,0 +1,149 @@
+#include "MapView.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace ESMiniView
+{
+namespace
+{
+
+// From a whole continent in a small window to a few metres per pixel.
+const double kSmallestScale = 0.02;
+const double kLargestScale = 50000.0;
+
+} // namespace
+
+MapView::~MapView()
+{
+	Release();
+}
+
+void MapView::Release()
+{
+	if (m_Bitmap != NULL)
+		DeleteObject(m_Bitmap);
+	m_Bitmap = NULL;
+}
+
+void MapView::SetScene(std::shared_ptr<const Scene> scene, const MapPosition& position)
+{
+	m_Scene = std::move(scene);
+	m_Stale = true;
+	m_Fitted = true;
+	if (m_Scene == nullptr)
+	{
+		Release();
+		return;
+	}
+
+	m_Projection.SetRotation(m_Scene->asr.rotation);
+	Fit();
+	if (!position.fitted && position.scale > 0.0)
+	{
+		m_Fitted = false;
+		m_Projection.center = m_Scene->ToWorld(position.center);
+		m_Projection.scale = std::max(kSmallestScale, std::min(kLargestScale, position.scale));
+	}
+}
+
+void MapView::Resize(int width, int height)
+{
+	width = std::max(1, width);
+	height = std::max(1, height);
+	if (width == m_Projection.width && height == m_Projection.height)
+		return;
+	m_Projection.width = width;
+	m_Projection.height = height;
+	m_Stale = true;
+	if (m_Fitted)
+		Fit();
+}
+
+void MapView::Fit()
+{
+	m_Fitted = true;
+	m_Stale = true;
+	if (m_Scene != nullptr)
+		m_Projection.Fit(m_Scene->southWest, m_Scene->northEast);
+}
+
+void MapView::Pan(int dx, int dy)
+{
+	if (m_Scene == nullptr || (dx == 0 && dy == 0))
+		return;
+	const WorldPoint from = m_Projection.ToWorld(0.0, 0.0);
+	const WorldPoint to = m_Projection.ToWorld(dx, dy);
+	m_Projection.center.x -= to.x - from.x;
+	m_Projection.center.y -= to.y - from.y;
+	m_Fitted = false;
+	m_Stale = true;
+}
+
+void MapView::Zoom(int x, int y, double steps)
+{
+	if (m_Scene == nullptr)
+		return;
+	if (!m_Scene->symbology.zoomUnderMouse)
+	{
+		x = m_Projection.width / 2;
+		y = m_Projection.height / 2;
+	}
+	const WorldPoint before = m_Projection.ToWorld(x, y);
+	m_Projection.scale = std::max(kSmallestScale, std::min(kLargestScale, m_Projection.scale * std::pow(1.2, steps)));
+	const WorldPoint after = m_Projection.ToWorld(x, y);
+	m_Projection.center.x += before.x - after.x;
+	m_Projection.center.y += before.y - after.y;
+	m_Fitted = false;
+	m_Stale = true;
+}
+
+MapPosition MapView::Position() const
+{
+	MapPosition position;
+	if (m_Scene == nullptr || m_Fitted)
+		return position;
+	position.fitted = false;
+	position.center.lat = m_Projection.center.y / m_Scene->sector->nmPerLat;
+	position.center.lon = m_Projection.center.x / m_Scene->sector->nmPerLon;
+	position.scale = m_Projection.scale;
+	return position;
+}
+
+void MapView::Draw(HDC dc, int left, int top)
+{
+	if (m_Scene == nullptr)
+		return;
+
+	const int width = m_Projection.width;
+	const int height = m_Projection.height;
+	if (m_Bitmap == NULL || m_BitmapWidth != width || m_BitmapHeight != height)
+	{
+		Release();
+		m_Bitmap = CreateCompatibleBitmap(dc, width, height);
+		m_BitmapWidth = width;
+		m_BitmapHeight = height;
+		m_Stale = true;
+	}
+
+	const HDC map = CreateCompatibleDC(dc);
+	const HGDIOBJ old = SelectObject(map, m_Bitmap);
+	if (m_Stale && m_Bitmap != NULL)
+	{
+		m_Renderer.DrawMap(map, *m_Scene, m_Projection);
+		m_Stale = false;
+	}
+	BitBlt(dc, left, top, width, height, map, 0, 0, SRCCOPY);
+	SelectObject(map, old);
+	DeleteDC(map);
+
+	if (!aircraft || m_Traffic == nullptr)
+		return;
+	const int saved = SaveDC(dc);
+	IntersectClipRect(dc, left, top, left + width, top + height);
+	OffsetViewportOrgEx(dc, left, top, NULL);
+	m_Renderer.DrawTraffic(dc, *m_Scene, m_Projection, *m_Traffic, tags);
+	RestoreDC(dc, saved);
+}
+
+} // namespace ESMiniView

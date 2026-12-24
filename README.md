@@ -1,0 +1,91 @@
+# ESMiniView
+
+EuroScope plugin that shows more radar views in small windows inside the main one.
+
+Each window can be moved, resized, collapsed, panned and zoomed. It draws any view (`.asr` file) of any profile (`.prf` file), whichever views EuroScope itself has open.
+
+## Choosing a view
+
+1. The first window starts with the profiles in the folder of the profile EuroScope is running, which is marked *in use*. **Browse for another profile...** opens one from anywhere else.
+2. Choosing a profile lists the views it names. A view whose file is missing is greyed out.
+3. Choosing a view draws it. The menu button at the top left goes back to the list.
+
+## Using a window
+
+| Action | Effect |
+|---|---|
+| Drag the title bar | Move |
+| Drag an edge or corner | Resize |
+| Double click the title bar, or the arrow button | Collapse to the title bar, and back |
+| Drag the map | Pan |
+| Mouse wheel | Zoom |
+| Close button | Hide the window. It keeps its view and place |
+| Click anywhere in it | Bring it in front of the other mini windows |
+| Right click | Menu with these and the choices below |
+
+The menu can also reset pan and zoom, choose another view, and turn aircraft and tags on or off.
+
+## More windows
+
+**New window** in the right-click menu opens another one, ready to choose a view of the same profile. **Windows** in that menu lists them all, hidden ones too, and shows or hides the one you choose. **Remove this window** is for good. The last window can only be hidden.
+
+Every window has a number, which is in its title bar when there is more than one. It keeps that number when others are removed, so it is safe to use in an alias.
+
+| Command | Effect |
+|---|---|
+| `.miniview` | Hide all windows, or show them all when none is showing |
+| `.miniview on` / `.miniview off` | Show or hide all |
+| `.miniview new` | Open another window |
+| `.miniview list` | List the windows in the `ESMiniView` chat tab |
+| `.miniview reset` | Show all windows at their first size, staggered from the top left |
+| `.miniview reload` | Read the profiles, views, sector and settings files again |
+| `.miniview 2` | Show or hide window 2. `on`, `off`, `reset` and `reload` work here too |
+| `.miniview 2 name Tower` | Give window 2 a name for its title bar. Without a name, take it away |
+| `.miniview 2 remove` | Remove window 2 |
+
+The place, size, view, pan and zoom of every window are kept with the profile's plug-in settings. EuroScope asks to save those when it closes.
+
+### How many
+
+There is a limit of 50, only to stop a stuck key. With the UK pack the first window takes about 10 MB of memory and each further one about 2 MB.
+
+What costs time is drawing the aircraft again when they move, which happens on the thread EuroScope itself runs on. The plugin measures it and keeps to about a tenth of that thread, by updating less often when there is more to draw. A few windows follow EuroScope within a fraction of a second. Twenty windows with 150 aircraft took 8 to 11 % of one processor core, which by that rule means an update about every 0.6 seconds.
+## What is drawn
+
+EuroScope has no way for a plugin to ask it for another radar picture, so the plugin reads the same files and draws the picture itself: sector lines, regions, labels, free text, airports, runways, fixes, navaids, airways, extended centrelines and rotation, in the colours and fonts of the profile's symbology.
+
+Aircraft come from the running session, with the symbols, history dots, leader lines, altitude filter and tag family the view asks for.
+
+If a view or profile names a sector file that is not there, the newest one of the same name is used and a line in the `ESMiniView` chat tab says so. This happens when a new AIRAC cycle has been installed but the profiles still name the old one.
+
+### Differences from a real EuroScope view
+
+- What other plugins draw is not there: TopSky maps and menus, vSMR and so on.
+- Tag items supplied by other plugins cannot be read. The callsign and the UK intention code are replaced by EuroScope's callsign and destination. The others are left out.
+- Tags cannot be clicked or moved, and there is no detailed tag.
+- Arrival times in tags are left empty.
+- The background of active sectors and the centrelines that follow the active arrival runway are not drawn.
+- Changes made in EuroScope's symbology or tag dialogs appear after they are saved and `.miniview reload` is given.
+
+## Install
+
+EuroScope is 32-bit. Build **Release | Win32** and load `bin\Win32\Release\ESMiniView.dll`.
+
+Other SET → Plug-ins → Load, and select `ESMiniView.dll`. The window is not part of a radar screen, so there are no display types to allow.
+
+## Build
+
+Requires Visual Studio 2022 or 2026 with the C++ desktop workload. The EuroScope plugin header and import library are already in [ESMiniView/sdk](ESMiniView/sdk).
+
+Open [ESMiniView.sln](ESMiniView.sln), choose **Release** and **Win32**, and build. Do not build x64: EuroScope will not load it.
+
+## Tests
+
+`tests\build.ps1` builds four programs into `tests\bin`. None of them needs EuroScope.
+
+| Program | Purpose |
+|---|---|
+| `unit_tests` | Checks the file readers, tags, projection, commands, window placement and background loading |
+| `load_pack <folder>` | Loads and draws every view of every profile below a folder |
+| `render_asr <prf> <asr> <width> <height> <out.bmp> [reference.bmp]` | Draws one view, and compares it with a picture of the same view in EuroScope |
+| `many_windows <folder>` | Measures the memory and drawing time of up to 50 views at once, with 150 aircraft |
