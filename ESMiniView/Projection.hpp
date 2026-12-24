@@ -20,6 +20,21 @@ struct Pixel
 	long y = 0;
 };
 
+// The same direction, from 0 up to 360.
+inline double WholeTurn(double degrees)
+{
+	const double rest = std::fmod(degrees, 360.0);
+	return rest < 0.0 ? rest + 360.0 : rest;
+}
+
+// The rotation a number of steps on, by way of the multiples of the step. That way any
+// rotation leads back to north up.
+inline double StepRotation(double degrees, double step, int steps)
+{
+	const double at = degrees / step;
+	return WholeTurn(((steps > 0 ? std::floor(at + 1e-6) : std::ceil(at - 1e-6)) + steps) * step);
+}
+
 struct Projection
 {
 	WorldPoint center;
@@ -27,6 +42,7 @@ struct Projection
 	int width = 1;
 	int height = 1;
 
+	// Turns the map clockwise.
 	void SetRotation(double degrees)
 	{
 		const double radians = degrees * 3.14159265358979323846 / 180.0;

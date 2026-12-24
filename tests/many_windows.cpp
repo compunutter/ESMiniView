@@ -103,7 +103,7 @@ int main(int count, char** arguments)
 			GdiFlush();
 			map += Since(start);
 			start = std::chrono::steady_clock::now();
-			renderer.DrawTraffic(dc, *scene, projection, traffic, true);
+			renderer.DrawTraffic(dc, *scene, projection, traffic, scene->tags.Find(scene->asr.tagFamily));
 			GdiFlush();
 			aircraft += Since(start);
 

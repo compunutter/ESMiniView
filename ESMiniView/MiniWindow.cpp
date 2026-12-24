@@ -7,6 +7,8 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <cstdlib>
 
 namespace ESMiniView
@@ -34,8 +36,13 @@ const int kRowViews = -3;
 enum MenuCommand
 {
 	kMenuFit = 1, kMenuPick, kMenuAircraft, kMenuTags, kMenuNew, kMenuRemove, kMenuCollapse, kMenuHide,
-	kMenuWindow = 1000	// and up, by number
+	kMenuRotationOfView, kMenuTagsOfView,
+	kMenuWindow = 1000,		// and up, by number
+	kMenuRotation = 2000,	// and up, by degrees
+	kMenuFamily = 3000		// and up, by place in the tag settings
 };
+
+const double kTurnStep = 5.0;	// degrees for a notch of the wheel
 
 // Every open window, for the hook that follows the main window. EuroScope calls plugins and
 // dispatches messages on one thread, so this needs no lock.
@@ -54,6 +61,13 @@ std::string MenuText(std::string text)
 	for (std::size_t at = 0; (at = text.find('&', at)) != std::string::npos; at += 2)
 		text.insert(at, 1, '&');
 	return text;
+}
+
+std::string RotationText(double degrees)
+{
+	char text[32];
+	snprintf(text, sizeof(text), "%.4g degrees", degrees);
+	return degrees == 0.0 ? "north up" : text;
 }
 
 void Stroke(HDC dc, int x1, int y1, int x2, int y2)
@@ -126,6 +140,7 @@ MiniWindow::MiniWindow(int number, HWND owner, const WindowSettings& settings, M
 {
 	m_Map.aircraft = settings.aircraft;
 	m_Map.tags = settings.tags;
+	m_Map.tagFamily = settings.tagFamily;
 	m_Font = MakeFont(FW_NORMAL);
 	m_Bold = MakeFont(FW_SEMIBOLD);
 
@@ -159,6 +174,7 @@ WindowSettings MiniWindow::Settings() const
 	settings.position = m_Map.GetScene() != nullptr ? m_Map.Position() : m_Position;
 	settings.aircraft = m_Map.aircraft;
 	settings.tags = m_Map.tags;
+	settings.tagFamily = m_Map.tagFamily;
 	return settings;
 }
 
@@ -568,12 +584,12 @@ void MiniWindow::Release(POINT point, bool left)
 	}
 }
 
-void MiniWindow::Wheel(POINT point, int delta)
+void MiniWindow::Wheel(POINT point, int delta, bool turn)
 {
 	ScreenToClient(m_Window, &point);
 	if (m_Collapsed || HitTest(point).part != Part::Body)
 		return;
-	if (m_Page == Page::Map)
+	if (m_Page == Page::Map && !turn)
 	{
 		const RECT body = BodyRect();
 		m_Map.Zoom(point.x - body.left, point.y - body.top, delta / static_cast<double>(WHEEL_DELTA));
@@ -584,6 +600,12 @@ void MiniWindow::Wheel(POINT point, int delta)
 	m_Wheel += delta;
 	const int notches = m_Wheel / WHEEL_DELTA;
 	m_Wheel -= notches * WHEEL_DELTA;
+	if (m_Page == Page::Map)
+	{
+		if (notches != 0)
+			Rotate(StepRotation(m_Map.Rotation(), kTurnStep, notches));
+		return;
+	}
 	if (m_Picker.Scroll(-3 * notches))
 	{
 		m_Picker.Hover(point.x, point.y);
@@ -595,17 +617,25 @@ void MiniWindow::ShowMenu(POINT point)
 {
 	const bool map = m_Page == Page::Map;
 	const bool several = m_Host.Windows().size() > 1;
-	const HMENU menu = CreatePopupMenu();
+	const std::vector<std::string> families = map ? m_Map.GetScene()->tags.Names() : std::vector<std::string>();
+	const HMENU menu = CreatePopupMenu();	// takes the menus put into it along when it goes
 	AppendMenuA(menu, MF_STRING | (map ? 0 : MF_GRAYED), kMenuFit, "Reset pan and zoom");
+	if (map)
+		AppendMenuA(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(RotationMenu()), "Rotate");
+	else
+		AppendMenuA(menu, MF_STRING | MF_GRAYED, 0, "Rotate");
 	AppendMenuA(menu, MF_STRING, kMenuPick, "Choose another view...");
 	AppendMenuA(menu, MF_SEPARATOR, 0, NULL);
 	AppendMenuA(menu, MF_STRING | (m_Map.aircraft ? MF_CHECKED : 0), kMenuAircraft, "Aircraft");
-	AppendMenuA(menu, MF_STRING | (m_Map.tags ? MF_CHECKED : 0) | (m_Map.aircraft ? 0 : MF_GRAYED), kMenuTags, "Tags");
+	if (map && m_Map.aircraft)
+		AppendMenuA(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(TagsMenu(families)), "Tags");
+	else
+		AppendMenuA(menu, MF_STRING | MF_GRAYED, 0, "Tags");
 	AppendMenuA(menu, MF_SEPARATOR, 0, NULL);
 	AppendMenuA(menu, MF_STRING, kMenuNew, "New window");
 	if (several)
 	{
-		const HMENU list = CreatePopupMenu();	// goes with the menu it is in
+		const HMENU list = CreatePopupMenu();
 		for (const MiniWindow* window : m_Host.Windows())
 			AppendMenuA(list, MF_STRING | (window->IsShown() ? MF_CHECKED : 0), kMenuWindow + window->Number(),
 				MenuText(std::to_string(window->Number()) + "   " + window->Title()).c_str());
@@ -647,12 +677,117 @@ void MiniWindow::ShowMenu(POINT point)
 	case kMenuRemove:
 		m_Host.RemoveWindow(*this);
 		return;
+	case kMenuRotationOfView:
+		RotateAsView();
+		return;
+	case kMenuTagsOfView:
+		ChooseTags(std::string());
+		return;
 	default:
-		for (MiniWindow* window : m_Host.Windows())
-			if (command == kMenuWindow + window->Number())
-				window->Show(!window->IsShown());
+		if (command >= kMenuFamily)
+			ChooseTags(families[command - kMenuFamily]);
+		else if (command >= kMenuRotation)
+			Rotate(command - kMenuRotation);
+		else
+			for (MiniWindow* window : m_Host.Windows())
+				if (command == kMenuWindow + window->Number())
+					window->Show(!window->IsShown());
 		return;
 	}
+	Redraw();
+	Changed();
+}
+
+HMENU MiniWindow::RotationMenu() const
+{
+	const HMENU menu = CreatePopupMenu();
+	const double rotation = m_Map.Rotation();
+	const auto tick = [&](bool on) { return MF_STRING | (on ? MF_CHECKED : 0); };
+	AppendMenuA(menu, tick(!m_Map.Turned()), kMenuRotationOfView,
+		("As the view asks: " + RotationText(m_Map.GetScene()->asr.rotation)).c_str());
+
+	static const struct { const char* text; int degrees; } sides[] =
+		{ { "North up", 0 }, { "East up", 270 }, { "South up", 180 }, { "West up", 90 } };
+	bool side = false;
+	for (const auto& entry : sides)
+	{
+		const bool on = m_Map.Turned() && std::fabs(rotation - entry.degrees) < 0.05;
+		side = side || on;
+		AppendMenuA(menu, tick(on), kMenuRotation + entry.degrees, entry.text);
+	}
+	if (m_Map.Turned() && !side)
+		AppendMenuA(menu, MF_STRING | MF_CHECKED | MF_GRAYED, 0, RotationText(rotation).c_str());
+	AppendMenuA(menu, MF_SEPARATOR, 0, NULL);
+	AppendMenuA(menu, MF_STRING | MF_GRAYED, 0, "Shift + mouse wheel turns the map");
+	return menu;
+}
+
+HMENU MiniWindow::TagsMenu(const std::vector<std::string>& families) const
+{
+	const HMENU menu = CreatePopupMenu();
+	const Scene& scene = *m_Map.GetScene();
+	const std::string inUse = m_Map.TagsInUse();
+	const bool chosen = !m_Map.tagFamily.empty() && inUse == m_Map.tagFamily;
+	AppendMenuA(menu, MF_STRING | (m_Map.tags ? MF_CHECKED : 0), kMenuTags, "Show tags");
+	AppendMenuA(menu, MF_SEPARATOR, 0, NULL);
+	AppendMenuA(menu, MF_STRING | (chosen ? 0 : MF_CHECKED), kMenuTagsOfView,
+		MenuText("As the view asks: " + (scene.asr.tagFamily.empty() ? "EuroScope's own" : scene.asr.tagFamily)).c_str());
+	for (std::size_t i = 0; i < families.size(); ++i)
+	{
+		// What another plugin puts into a tag is out of reach, so say where little is left.
+		const std::string plugin = scene.tags.Find(families[i])->Needs();
+		AppendMenuA(menu, MF_STRING | (chosen && inUse == families[i] ? MF_CHECKED : 0), kMenuFamily + i,
+			MenuText(families[i] + (plugin.empty() ? "" : "\tmostly left out (" + plugin + ")")).c_str());
+	}
+	return menu;
+}
+
+// ---- rotation and tags -----------------------------------------------------------------
+
+bool MiniWindow::HasMap()
+{
+	if (m_Map.GetScene() != nullptr)
+		return true;
+	m_Host.Tell("Mini window " + std::to_string(m_Number) + " does not show a view yet");
+	return false;
+}
+
+void MiniWindow::Rotate(double degrees)
+{
+	if (!HasMap())
+		return;
+	m_Map.Rotate(degrees);
+	Redraw();
+	Changed();
+}
+
+void MiniWindow::RotateAsView()
+{
+	if (!HasMap())
+		return;
+	m_Map.RotateAsView();
+	Redraw();
+	Changed();
+}
+
+void MiniWindow::ChooseTags(const std::string& family)
+{
+	if (!HasMap())
+		return;
+	const std::vector<std::string> families = m_Map.GetScene()->tags.Names();
+	const auto found = std::find_if(families.begin(), families.end(),
+		[&](const std::string& name) { return Lower(name) == Lower(family); });
+	if (!family.empty() && found == families.end())
+	{
+		std::string names;
+		for (const std::string& name : families)
+			names += (names.empty() ? "" : ", ") + name;
+		m_Host.Tell("Mini window " + std::to_string(m_Number) + " has no tags called " + family
+			+ (names.empty() ? "" : ". There are: " + names));
+		return;
+	}
+	m_Map.tagFamily = family.empty() ? family : *found;
+	m_Map.tags = true;	// choosing them means wanting to see them
 	Redraw();
 	Changed();
 }
@@ -991,7 +1126,7 @@ LRESULT MiniWindow::Handle(UINT message, WPARAM wParam, LPARAM lParam)
 		Redraw();
 		return 0;
 	case WM_MOUSEWHEEL:
-		Wheel(point, GET_WHEEL_DELTA_WPARAM(wParam));
+		Wheel(point, GET_WHEEL_DELTA_WPARAM(wParam), (GET_KEYSTATE_WPARAM(wParam) & MK_SHIFT) != 0);
 		return 0;
 
 	case WM_TIMER:

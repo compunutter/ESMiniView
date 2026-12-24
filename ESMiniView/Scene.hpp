@@ -61,7 +61,7 @@ struct Scene
 	std::string name;
 	AsrFile asr;
 	Symbology symbology;
-	TagFamily tags;
+	TagSettings tags;
 	std::shared_ptr<const SectorData> sector;
 	std::string note;		// something the user should know, such as a substituted file
 

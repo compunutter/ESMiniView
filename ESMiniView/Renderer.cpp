@@ -311,7 +311,7 @@ void Renderer::DrawMap(HDC dc, const Scene& scene, const Projection& projection)
 	DrawTexts(dc, scene, projection);
 }
 
-void Renderer::DrawTraffic(HDC dc, const Scene& scene, const Projection& projection, const Traffic& traffic, bool tags)
+void Renderer::DrawTraffic(HDC dc, const Scene& scene, const Projection& projection, const Traffic& traffic, const TagFamily* tags)
 {
 	SetBkMode(dc, TRANSPARENT);
 	SetTextAlign(dc, TA_LEFT | TA_TOP);
@@ -328,7 +328,7 @@ void Renderer::DrawTraffic(HDC dc, const Scene& scene, const Projection& project
 	}
 }
 
-void Renderer::DrawTarget(HDC dc, const Scene& scene, const Projection& projection, const Target& target, bool tags)
+void Renderer::DrawTarget(HDC dc, const Scene& scene, const Projection& projection, const Target& target, const TagFamily* tags)
 {
 	const RECT bounds = Bounds(projection);
 	const Pixel at = projection.ToPixel(scene.ToWorld(target.position));
@@ -372,10 +372,10 @@ void Renderer::DrawTarget(HDC dc, const Scene& scene, const Projection& projecti
 	DrawShape(dc, scene.symbology.Shape(shape), at.x, at.y, style.color);
 
 	// Most aircraft are outside a small window. Tags take the most time, so leave out theirs.
-	if (!tags || at.x + kClearance >= bounds.right)
+	if (tags == nullptr || at.x + kClearance >= bounds.right)
 		return;
 
-	const Tag tag = scene.tags.Build(target, scene.symbology.transitionAltitude);
+	const Tag tag = tags->Build(target, scene.symbology.transitionAltitude);
 	const Selected font(dc, TagFont(style.size), false);
 	TEXTMETRICA metrics;
 	GetTextMetricsA(dc, &metrics);

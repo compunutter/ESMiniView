@@ -173,6 +173,14 @@ void TestProjection()
 		const WorldPoint screen = projection.ToScreen(world);
 		CHECK(Near(screen.x, 37.0) && Near(screen.y, 151.0));
 	}
+	CHECK(WholeTurn(-90.0) == 270.0);
+	CHECK(WholeTurn(720.0) == 0.0);
+	CHECK(StepRotation(0.0, 5.0, 1) == 5.0);
+	CHECK(StepRotation(0.0, 5.0, -1) == 355.0);
+	CHECK(StepRotation(355.0, 5.0, 2) == 5.0);
+	CHECK(StepRotation(36.8, 5.0, 1) == 40.0);
+	CHECK(StepRotation(36.8, 5.0, -1) == 35.0);
+
 	// A positive rotation turns the map clockwise: north ends up on the right.
 	projection.SetRotation(90.0);
 	pixel = projection.ToPixel({ 0.0, 9.0 });
@@ -209,9 +217,18 @@ void TestTags(const Folder& folder)
 		"TAGITEM:42::0:1:0:0::0:1:::1\n"
 		"TAGITEM:1:hidden:0:1:0:0::0:0:::1\n"
 		"TAGTYPE:10:0:0\n"
-		"TAGITEM:9::1:0:0:0::0:1:::1\nTAGITEM:0::0:0:0:0::0:1:::1\nTAGITEM:4::0:0:0:0::0:1:::7\nTAGITEM:17::0:1:0:0::0:1:::1\n");
-	TagFamily family;
-	CHECK(family.Load(path, "NODE"));
+		"TAGITEM:9::1:0:0:0::0:1:::1\nTAGITEM:0::0:0:0:0::0:1:::1\nTAGITEM:4::0:0:0:0::0:1:::7\nTAGITEM:17::0:1:0:0::0:1:::1\n"
+		"TAGFAMILY:Borrowed\nTAGTYPE:1:0:0\nTAGITEM:9::1:0:0:0::0:1:::1\nTAGITEM:0::0:0:0:0::0:1:::1\n"
+		"TAGITEM:72::0:0:0:0:TopSky plugin:0:1:::1\nTAGITEM:73::0:0:0:0:TopSky plugin:0:1:::1\nTAGITEM:5::0:0:0:0:CCDS-R Plugin:0:1:::1\n");
+	TagSettings settings;
+	CHECK(settings.Load(path));
+	CHECK((settings.Names() == std::vector<std::string>{ "Other", "NODE", "Borrowed" }));
+	CHECK(settings.Find("NODE") != nullptr);
+	CHECK(settings.Find("node") == nullptr);
+	CHECK(settings.Find("Other")->Needs().empty());
+	CHECK(settings.Find("NODE")->Needs().empty());
+	CHECK(settings.Find("Borrowed")->Needs() == "TopSky plugin");
+	const TagFamily& family = *settings.Find("NODE");
 
 	Target target;
 	target.callsign = "BAW27M";
@@ -243,16 +260,17 @@ void TestTags(const Folder& folder)
 	CHECK(tag.lines[1][0].style == nullptr);
 
 	// The settings have no such family, or no such type of tag.
-	CHECK(!family.Load(path, "Missing"));
-	CHECK(Flat(family.Build(target, 6000)) == "5405/141^/");
-	CHECK(family.Load(path, "Other"));
-	CHECK(Flat(family.Build(target, 6000)) == "5405/141^/");
+	CHECK(settings.Find("Missing") == nullptr);
+	CHECK(Flat(TagFamily().Build(target, 6000)) == "5405/141^/");
+	CHECK(Flat(settings.Find("Other")->Build(target, 6000)) == "5405/141^/");
+	CHECK(!settings.Load(path + ".missing"));
+	CHECK(settings.Names().empty());
 }
 
 // The parsed command in short, or "-" for a line that is not ours.
 std::string Parsed(const std::string& line)
 {
-	static const char* const names[] = { "unknown", "toggle", "show", "hide", "reset", "reload", "new", "list", "name", "remove" };
+	static const char* const names[] = { "unknown", "toggle", "show", "hide", "reset", "reload", "new", "list", "name", "remove", "rotate", "tags" };
 	WindowCommand command;
 	if (!ParseCommand(line, command))
 		return "-";
@@ -272,6 +290,15 @@ void TestCommands()
 	CHECK(Parsed(".miniview 2 remove") == "2 remove");
 	CHECK(Parsed(".miniview 2 Name  Heathrow Final 27R") == "2 name Heathrow Final 27R");
 	CHECK(Parsed(".miniview 2 name") == "2 name");
+
+	CHECK(Parsed(".miniview 2 rotate 37.5") == "2 rotate 37.5");
+	CHECK(Parsed(".miniview rotate -90") == "0 rotate -90");
+	CHECK(Parsed(".miniview 2 rotate") == "2 rotate");
+	CHECK(Parsed(".miniview 2 rotate left") == "2 unknown");
+	CHECK(Parsed(".miniview 2 rotate 90 45") == "2 unknown");
+	CHECK(Parsed(".miniview 2 rotate inf") == "2 unknown");
+	CHECK(Parsed(".miniview 3 tags NOVA 9000") == "3 tags NOVA 9000");
+	CHECK(Parsed(".miniview tags") == "0 tags");
 
 	// These need a number, or cannot have one.
 	CHECK(Parsed(".miniview remove") == "0 unknown");

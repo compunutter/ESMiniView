@@ -2,6 +2,8 @@
 
 #include "Paths.hpp"
 
+#include <charconv>
+#include <cmath>
 #include <cstdlib>
 
 namespace ESMiniView
@@ -20,6 +22,14 @@ std::string TakeWord(std::string& line)
 bool IsNumber(const std::string& word)
 {
 	return !word.empty() && word.size() <= 3 && word.find_first_not_of("0123456789") == std::string::npos;
+}
+
+bool IsAngle(const std::string& word)
+{
+	double value = 0.0;
+	const char* const end = word.data() + word.size();
+	const std::from_chars_result result = std::from_chars(word.data(), end, value, std::chars_format::fixed);
+	return result.ec == std::errc() && result.ptr == end && std::isfinite(value);
 }
 
 } // namespace
@@ -51,27 +61,29 @@ bool ParseCommand(const std::string& line, WindowCommand& command)
 		Action action;
 		bool all;		// makes sense without a number
 		bool one;		// and with one
+		bool text;		// more may follow
 	};
 	static const Entry entries[] = {
-		{ "", Action::Toggle, true, true },
-		{ "on", Action::Show, true, true },
-		{ "off", Action::Hide, true, true },
-		{ "reset", Action::Reset, true, true },
-		{ "reload", Action::Reload, true, true },
-		{ "new", Action::New, true, false },
-		{ "list", Action::List, true, false },
-		{ "name", Action::Name, false, true },
-		{ "remove", Action::Remove, false, true },
+		{ "", Action::Toggle, true, true, false },
+		{ "on", Action::Show, true, true, false },
+		{ "off", Action::Hide, true, true, false },
+		{ "reset", Action::Reset, true, true, false },
+		{ "reload", Action::Reload, true, true, false },
+		{ "new", Action::New, true, false, false },
+		{ "list", Action::List, true, false, false },
+		{ "name", Action::Name, false, true, true },
+		{ "remove", Action::Remove, false, true, false },
+		{ "rotate", Action::Rotate, true, true, true },
+		{ "tags", Action::Tags, true, true, true },
 	};
 	word = Lower(word);
 	for (const Entry& entry : entries)
 	{
 		if (word != entry.word || !(numbered ? entry.one : entry.all))
 			continue;
-		if (entry.action == Action::Name)
-			command.text = rest;
-		else if (!rest.empty())
+		if (!rest.empty() && (!entry.text || (entry.action == Action::Rotate && !IsAngle(rest))))
 			return true;
+		command.text = rest;
 		command.action = entry.action;
 	}
 	return true;

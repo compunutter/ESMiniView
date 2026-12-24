@@ -4,6 +4,7 @@
 
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace ESMiniView
@@ -38,11 +39,30 @@ struct Tag
 class TagFamily
 {
 public:
-	bool Load(const std::string& path, const std::string& family);
 	Tag Build(const Target& target, int transitionAltitude) const;
 
+	// The plugin most of the tag comes from, or empty when EuroScope supplies most of it.
+	std::string Needs() const;
+
 private:
+	friend class TagSettings;
 	std::unordered_map<int, std::vector<TagItem>> m_Types;
+};
+
+// All the families of a tag settings file.
+class TagSettings
+{
+public:
+	bool Load(const std::string& path);
+	std::vector<std::string> Names() const;		// in the order of the file
+
+	// The names must match exactly, as in EuroScope. Null when there is no such family.
+	const TagFamily* Find(const std::string& name) const;
+
+private:
+	TagFamily& Add(const std::string& name);
+
+	std::vector<std::pair<std::string, TagFamily>> m_Families;
 };
 
 } // namespace ESMiniView

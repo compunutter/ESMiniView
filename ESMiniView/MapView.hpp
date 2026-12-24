@@ -3,14 +3,18 @@
 #include "Renderer.hpp"
 
 #include <memory>
+#include <string>
 
 namespace ESMiniView
 {
 
-// Where the user has panned and zoomed to. While it is fitted the map shows the area saved
-// in the view, whatever the size of the window.
+// Where the user has panned, zoomed and turned to. While it is fitted the map shows the area
+// saved in the view, whatever the size of the window. Until it is turned it has the rotation
+// saved there.
 struct MapPosition
 {
+	bool turned = false;
+	double rotation = 0.0;	// degrees clockwise
 	bool fitted = true;
 	GeoPoint center;
 	double scale = 0.0;		// pixels per nautical mile
@@ -34,6 +38,10 @@ public:
 	void Pan(int dx, int dy);
 	void Zoom(int x, int y, double steps);
 	void Fit();
+	void Rotate(double degrees);
+	void RotateAsView();
+	bool Turned() const { return m_Turned; }
+	double Rotation() const { return m_Rotation; }
 	MapPosition Position() const;
 
 	// Draws at the given corner of the device context.
@@ -41,9 +49,14 @@ public:
 
 	bool aircraft = true;
 	bool tags = true;
+	std::string tagFamily;	// instead of the one the view asks for, or empty
+
+	// The family chosen, unless this profile does not have it.
+	std::string TagsInUse() const;
 
 private:
 	void Release();
+	void SetRotation(double degrees);
 
 	std::shared_ptr<const Scene> m_Scene;
 	std::shared_ptr<const Traffic> m_Traffic;
@@ -53,6 +66,8 @@ private:
 	int m_BitmapWidth = 0;
 	int m_BitmapHeight = 0;
 	bool m_Fitted = true;
+	bool m_Turned = false;
+	double m_Rotation = 0.0;
 	bool m_Stale = true;
 };
 

@@ -19,11 +19,16 @@ Each window can be moved, resized, collapsed, panned and zoomed. It draws any vi
 | Double click the title bar, or the arrow button | Collapse to the title bar, and back |
 | Drag the map | Pan |
 | Mouse wheel | Zoom |
+| Shift + mouse wheel | Turn the map, 5 degrees at a time |
 | Close button | Hide the window. It keeps its view and place |
 | Click anywhere in it | Bring it in front of the other mini windows |
 | Right click | Menu with these and the choices below |
 
 The menu can also reset pan and zoom, choose another view, and turn aircraft and tags on or off.
+
+**Rotate** in the menu puts north, east, south or west at the top. A view starts with the rotation saved in it, and **As the view asks** goes back to that. Choosing another view does too.
+
+**Tags** in the menu lists the tag families in the profile's tag settings, to use in this window instead of the one the view asks for. The choice stays when the window shows another view. Where the profile of that view has no such family, the view's own is used. Families that are *mostly left out* are made of items from another plugin, which cannot be read, so little more than the callsign and level remains of them.
 
 ## More windows
 
@@ -39,11 +44,13 @@ Every window has a number, which is in its title bar when there is more than one
 | `.miniview list` | List the windows in the `ESMiniView` chat tab |
 | `.miniview reset` | Show all windows at their first size, staggered from the top left |
 | `.miniview reload` | Read the profiles, views, sector and settings files again |
-| `.miniview 2` | Show or hide window 2. `on`, `off`, `reset` and `reload` work here too |
+| `.miniview rotate 90` | Turn all maps to 90 degrees clockwise from north up. Without a number, as each view asks |
+| `.miniview tags NOVA 9000` | Use this tag family in all windows. Without a name, the one each view asks for |
+| `.miniview 2` | Show or hide window 2. `on`, `off`, `reset`, `reload`, `rotate` and `tags` work here too |
 | `.miniview 2 name Tower` | Give window 2 a name for its title bar. Without a name, take it away |
 | `.miniview 2 remove` | Remove window 2 |
 
-The place, size, view, pan and zoom of every window are kept with the profile's plug-in settings. EuroScope asks to save those when it closes.
+The place, size, view, pan, zoom, rotation and tag family of every window are kept with the profile's plug-in settings. EuroScope asks to save those when it closes.
 
 ### How many
 
@@ -54,7 +61,7 @@ What costs time is drawing the aircraft again when they move, which happens on t
 
 EuroScope has no way for a plugin to ask it for another radar picture, so the plugin reads the same files and draws the picture itself: sector lines, regions, labels, free text, airports, runways, fixes, navaids, airways, extended centrelines and rotation, in the colours and fonts of the profile's symbology.
 
-Aircraft come from the running session, with the symbols, history dots, leader lines, altitude filter and tag family the view asks for.
+Aircraft come from the running session, with the symbols, history dots, leader lines, altitude filter and tag family the view asks for, unless you choose another family.
 
 If a view or profile names a sector file that is not there, the newest one of the same name is used and a line in the `ESMiniView` chat tab says so. This happens when a new AIRAC cycle has been installed but the profiles still name the old one.
 

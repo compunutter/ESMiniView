@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 
 namespace ESMiniView
 {
@@ -203,14 +204,39 @@ void ReplacePluginItems(std::vector<TagItem>& items)
 
 } // namespace
 
-bool TagFamily::Load(const std::string& path, const std::string& family)
+TagFamily& TagSettings::Add(const std::string& name)
 {
-	m_Types.clear();
+	for (auto& family : m_Families)
+		if (family.first == name)
+			return family.second;
+	m_Families.emplace_back(name, TagFamily());
+	return m_Families.back().second;
+}
+
+const TagFamily* TagSettings::Find(const std::string& name) const
+{
+	for (const auto& family : m_Families)
+		if (family.first == name)
+			return &family.second;
+	return nullptr;
+}
+
+std::vector<std::string> TagSettings::Names() const
+{
+	std::vector<std::string> names;
+	for (const auto& family : m_Families)
+		names.push_back(family.first);
+	return names;
+}
+
+bool TagSettings::Load(const std::string& path)
+{
+	m_Families.clear();
 	std::string text;
 	if (!ReadWholeFile(path, text))
 		return false;
 
-	bool wanted = false;
+	TagFamily* family = nullptr;
 	std::vector<TagItem>* items = nullptr;
 	LineReader lines(text);
 	std::string_view line;
@@ -222,12 +248,12 @@ bool TagFamily::Load(const std::string& path, const std::string& family)
 			continue;
 		if (fields[0] == "TAGFAMILY")
 		{
-			wanted = fields[1] == family;
+			family = &Add(std::string(fields[1]));
 			items = nullptr;
 		}
-		else if (wanted && fields[0] == "TAGTYPE")
+		else if (family != nullptr && fields[0] == "TAGTYPE")
 		{
-			items = &m_Types[ToInt(fields[1], -1)];
+			items = &family->m_Types[ToInt(fields[1], -1)];
 			items->clear();
 		}
 		else if (items != nullptr && fields[0] == "TAGITEM" && fields.size() >= 13)
@@ -244,9 +270,34 @@ bool TagFamily::Load(const std::string& path, const std::string& family)
 			items->push_back(item);
 		}
 	}
-	for (auto& type : m_Types)
-		ReplacePluginItems(type.second);
-	return !m_Types.empty();
+	for (auto& entry : m_Families)
+		for (auto& type : entry.second.m_Types)
+			ReplacePluginItems(type.second);
+	return !m_Families.empty();
+}
+
+std::string TagFamily::Needs() const
+{
+	std::map<std::string, int> counts;	// of the plugins, and of EuroScope as the empty name
+	int all = 0;
+	for (const int type : { kUntagged, kTagged })
+	{
+		const auto found = m_Types.find(type);
+		if (found == m_Types.end())
+			continue;
+		for (const TagItem& item : found->second)
+		{
+			if (!item.visible || item.type == kNextLine || item.type == kNextLineIfNotEmpty)
+				continue;
+			++counts[item.plugin];
+			++all;
+		}
+	}
+	if (2 * (all - counts[std::string()]) <= all)
+		return std::string();
+	counts.erase(std::string());
+	return std::max_element(counts.begin(), counts.end(),
+		[](const auto& left, const auto& right) { return left.second < right.second; })->first;
 }
 
 Tag TagFamily::Build(const Target& target, int transitionAltitude) const

@@ -47,6 +47,7 @@ struct WindowSettings
 	MapPosition position;
 	bool aircraft = true;
 	bool tags = true;
+	std::string tagFamily;				// instead of the one the view asks for, or empty
 };
 
 // One mini radar window. It floats over EuroScope's main window, moves along with it and
@@ -72,6 +73,9 @@ public:
 	void Reset(const RECT& place);
 	void Reload();
 	void Redraw() const;
+	void Rotate(double degrees);
+	void RotateAsView();
+	void ChooseTags(const std::string& family);	// empty for the one the view asks for
 
 	// Traffic is only collected while a window shows some.
 	bool WantsTraffic() const;
@@ -114,7 +118,7 @@ private:
 	void Move(POINT point);
 	void Release(POINT point, bool left);
 	void EndDrag();
-	void Wheel(POINT point, int delta);
+	void Wheel(POINT point, int delta, bool turn);
 	void SetCollapsed(bool collapsed);
 	void Hide();
 
@@ -127,6 +131,9 @@ private:
 	void LoadView(const std::string& view, const MapPosition& position);
 	void Loaded();
 	void ShowMenu(POINT point);
+	HMENU RotationMenu() const;
+	HMENU TagsMenu(const std::vector<std::string>& families) const;
+	bool HasMap();
 
 	void Changed();
 

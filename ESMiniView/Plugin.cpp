@@ -64,7 +64,7 @@ CESMiniViewPlugin::CESMiniViewPlugin()
 	: EuroScopePlugIn::CPlugIn(
 		EuroScopePlugIn::COMPATIBILITY_CODE,
 		"ESMiniView",
-		"1.1.0",
+		"1.2.0",
 		"George Complin",
 		"Copyright (C) 2026 George Complin")
 	, m_ActiveProfile(FindActiveProfile())
@@ -215,7 +215,7 @@ bool CESMiniViewPlugin::OnCompileCommand(const char* sCommandLine)
 	if (m_Windows.empty())
 		Tell("EuroScope's main window was not found");
 	else if (command.action == WindowCommand::Action::Unknown)
-		Tell("Usage: .miniview [on|off|reset|reload|new|list] or .miniview 2 [on|off|reset|reload|name ...|remove]");
+		Tell("Usage: .miniview, or with on, off, reset, reload, rotate 90, tags AC, new, list. For one window .miniview 2, or with any of these but new and list, or name Tower, remove");
 	else if (command.number == 0)
 		Run(command);
 	else
@@ -259,6 +259,11 @@ void CESMiniViewPlugin::Run(const WindowCommand& command)
 		for (const auto& window : m_Windows)
 			window->Reload();
 		break;
+	case WindowCommand::Action::Rotate:
+	case WindowCommand::Action::Tags:
+		for (const auto& window : m_Windows)
+			Run(command, *window);
+		break;
 	case WindowCommand::Action::New:
 		NewWindow(*m_Windows.back());
 		break;
@@ -292,6 +297,15 @@ void CESMiniViewPlugin::Run(const WindowCommand& command, MiniWindow& window)
 		break;
 	case WindowCommand::Action::Reload:
 		window.Reload();
+		break;
+	case WindowCommand::Action::Rotate:
+		if (command.text.empty())
+			window.RotateAsView();
+		else
+			window.Rotate(ToDouble(command.text));
+		break;
+	case WindowCommand::Action::Tags:
+		window.ChooseTags(command.text);
 		break;
 	case WindowCommand::Action::Name:
 		window.Rename(command.text);
@@ -355,6 +369,11 @@ void CESMiniViewPlugin::SaveSettings(int number, const WindowSettings& settings)
 		snprintf(buffer, sizeof(buffer), "%.6f,%.6f,%.5g", settings.position.center.lat, settings.position.center.lon, settings.position.scale);
 	SaveValue(Variable(number, "Map"), window + " map centre and scale", buffer);
 
+	// Empty when the view decides.
+	snprintf(buffer, sizeof(buffer), "%.2f", settings.position.rotation);
+	SaveValue(Variable(number, "Rotation"), window + " rotation", settings.position.turned ? buffer : "");
+	SaveValue(Variable(number, "Tags"), window + " tags", Stored(settings.tagFamily));
+
 	SaveValue(Variable(number, "Name"), window + " name", Stored(settings.name));
 	SaveValue(Variable(number, "Profile"), window + " profile", Stored(settings.profile));
 	SaveValue(Variable(number, "View"), window + " view", Stored(settings.view));
@@ -403,6 +422,13 @@ WindowSettings CESMiniViewPlugin::LoadSettings(int number)
 		position.fitted = false;
 		settings.position = position;
 	}
+	const std::string rotation = LoadValue(Variable(number, "Rotation"));
+	if (!rotation.empty())
+	{
+		settings.position.turned = true;
+		settings.position.rotation = ToDouble(rotation);
+	}
+	settings.tagFamily = Restored(LoadValue(Variable(number, "Tags")));
 	settings.name = Restored(LoadValue(Variable(number, "Name")));
 	settings.profile = Restored(LoadValue(Variable(number, "Profile")));
 	settings.view = Restored(LoadValue(Variable(number, "View")));

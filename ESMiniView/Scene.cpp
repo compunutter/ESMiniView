@@ -352,7 +352,7 @@ std::shared_ptr<const Scene> BuildScene(const std::string& profilePath, const st
 	if (!scene->symbology.Load(profile.symbology))
 		scene->note += std::string(scene->note.empty() ? "" : ". ") + "Symbology settings not found, using plain colours";
 	scene->symbology.LoadGeneral(profile.general);
-	scene->tags.Load(profile.tags, scene->asr.tagFamily);
+	scene->tags.Load(profile.tags);
 
 	if (scene->asr.hasArea)
 	{
