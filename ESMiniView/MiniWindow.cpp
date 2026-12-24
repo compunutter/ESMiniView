@@ -617,7 +617,7 @@ void MiniWindow::ShowMenu(POINT point)
 {
 	const bool map = m_Page == Page::Map;
 	const bool several = m_Host.Windows().size() > 1;
-	const std::vector<std::string> families = map ? m_Map.GetScene()->tags.Names() : std::vector<std::string>();
+	const std::vector<std::string> families = m_Map.TagChoices();
 	const HMENU menu = CreatePopupMenu();	// takes the menus put into it along when it goes
 	AppendMenuA(menu, MF_STRING | (map ? 0 : MF_GRAYED), kMenuFit, "Reset pan and zoom");
 	if (map)
@@ -727,15 +727,23 @@ HMENU MiniWindow::TagsMenu(const std::vector<std::string>& families) const
 	const HMENU menu = CreatePopupMenu();
 	const Scene& scene = *m_Map.GetScene();
 	const std::string inUse = m_Map.TagsInUse();
+	const std::string asked = m_Map.TagsOfView();
 	const bool chosen = !m_Map.tagFamily.empty() && inUse == m_Map.tagFamily;
 	AppendMenuA(menu, MF_STRING | (m_Map.tags ? MF_CHECKED : 0), kMenuTags, "Show tags");
 	AppendMenuA(menu, MF_SEPARATOR, 0, NULL);
 	AppendMenuA(menu, MF_STRING | (chosen ? 0 : MF_CHECKED), kMenuTagsOfView,
-		MenuText("As the view asks: " + (scene.asr.tagFamily.empty() ? "EuroScope's own" : scene.asr.tagFamily)).c_str());
+		MenuText("As the view asks: " + (asked.empty() ? "EuroScope's own" : asked)).c_str());
+	bool ground = false;
 	for (std::size_t i = 0; i < families.size(); ++i)
 	{
+		// The ground labels follow the tag families.
+		const TagFamily* const family = scene.tags.Find(families[i]);
+		if (family == nullptr && !ground)
+			AppendMenuA(menu, MF_SEPARATOR, 0, NULL);
+		ground = family == nullptr;
+
 		// What another plugin puts into a tag is out of reach, so say where little is left.
-		const std::string plugin = scene.tags.Find(families[i])->Needs();
+		const std::string plugin = family == nullptr ? std::string() : family->Needs();
 		AppendMenuA(menu, MF_STRING | (chosen && inUse == families[i] ? MF_CHECKED : 0), kMenuFamily + i,
 			MenuText(families[i] + (plugin.empty() ? "" : "\tmostly left out (" + plugin + ")")).c_str());
 	}
@@ -774,9 +782,11 @@ void MiniWindow::ChooseTags(const std::string& family)
 {
 	if (!HasMap())
 		return;
-	const std::vector<std::string> families = m_Map.GetScene()->tags.Names();
+	const std::vector<std::string> families = m_Map.TagChoices();
+	const std::string ground = m_Map.GroundLabelsOfView();
+	const std::string wanted = Lower(family) == "vsmr" && !ground.empty() ? ground : family;
 	const auto found = std::find_if(families.begin(), families.end(),
-		[&](const std::string& name) { return Lower(name) == Lower(family); });
+		[&](const std::string& name) { return Lower(name) == Lower(wanted); });
 	if (!family.empty() && found == families.end())
 	{
 		std::string names;
@@ -790,6 +800,7 @@ void MiniWindow::ChooseTags(const std::string& family)
 	m_Map.tags = true;	// choosing them means wanting to see them
 	Redraw();
 	Changed();
+	RequestTraffic();	// they may show what the others have no use for
 }
 
 // ---- choosing a view -------------------------------------------------------------------
@@ -997,11 +1008,6 @@ bool MiniWindow::WantsTraffic() const
 	return m_Window != NULL && m_Shown && !m_Collapsed && m_Page == Page::Map && m_Map.aircraft && !IsIconic(m_Owner);
 }
 
-int MiniWindow::HistoryDots() const
-{
-	const Scene* scene = m_Map.GetScene();
-	return scene == nullptr ? 0 : scene->asr.historyDots;
-}
 
 void MiniWindow::SetTraffic(std::shared_ptr<const Traffic> traffic)
 {

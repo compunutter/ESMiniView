@@ -353,6 +353,10 @@ std::shared_ptr<const Scene> BuildScene(const std::string& profilePath, const st
 		scene->note += std::string(scene->note.empty() ? "" : ". ") + "Symbology settings not found, using plain colours";
 	scene->symbology.LoadGeneral(profile.general);
 	scene->tags.Load(profile.tags);
+	const bool groundRadar = scene->asr.displayType.compare(0, 3, "SMR") == 0;
+	if (!profile.ground.empty() && !scene->ground.Load(profile.ground) && groundRadar)
+		scene->note += std::string(scene->note.empty() ? "" : ". ") + "vSMR's settings could not be read, so there are no ground labels";
+	scene->groundOptions = GroundOptions::Of(scene->asr);
 
 	if (scene->asr.hasArea)
 	{

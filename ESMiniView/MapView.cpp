@@ -12,6 +12,8 @@ namespace
 const double kSmallestScale = 0.02;
 const double kLargestScale = 50000.0;
 
+const std::string kGround = "vSMR ";
+
 } // namespace
 
 MapView::~MapView()
@@ -89,11 +91,58 @@ void MapView::RotateAsView()
 	SetRotation(m_Scene == nullptr ? 0.0 : m_Scene->asr.rotation);
 }
 
-std::string MapView::TagsInUse() const
+// Null when it is not the name of ground labels, or this profile does not have them.
+const GroundProfile* MapView::Ground(const std::string& name) const
+{
+	if (m_Scene == nullptr || name.compare(0, kGround.size(), kGround) != 0)
+		return nullptr;
+	return m_Scene->ground.Find(name.substr(kGround.size()));
+}
+
+std::vector<std::string> MapView::TagChoices() const
+{
+	if (m_Scene == nullptr)
+		return std::vector<std::string>();
+	std::vector<std::string> names = m_Scene->tags.Names();
+	for (const std::string& name : m_Scene->ground.Names())
+		names.push_back(kGround + name);
+	return names;
+}
+
+// vSMR starts with the first of its profiles where the view does not name one.
+std::string MapView::GroundLabelsOfView() const
+{
+	const std::vector<std::string> names = m_Scene == nullptr ? std::vector<std::string>() : m_Scene->ground.Names();
+	if (names.empty())
+		return std::string();
+	const std::string& wanted = m_Scene->groundOptions.profile;
+	return kGround + (m_Scene->ground.Find(wanted) != nullptr ? wanted : names.front());
+}
+
+// The views of vSMR's own display have no EuroScope tags.
+std::string MapView::TagsOfView() const
 {
 	if (m_Scene == nullptr)
 		return std::string();
-	return m_Scene->tags.Find(tagFamily) != nullptr ? tagFamily : m_Scene->asr.tagFamily;
+	const std::string ground = m_Scene->asr.displayType.compare(0, 3, "SMR") == 0 ? GroundLabelsOfView() : std::string();
+	return ground.empty() ? m_Scene->asr.tagFamily : ground;
+}
+
+std::string MapView::TagsInUse() const
+{
+	if (m_Scene != nullptr && (m_Scene->tags.Find(tagFamily) != nullptr || Ground(tagFamily) != nullptr))
+		return tagFamily;
+	return TagsOfView();
+}
+
+TrafficNeeds MapView::Needs() const
+{
+	TrafficNeeds needs;
+	if (m_Scene == nullptr)
+		return needs;
+	needs.ground = Ground(TagsInUse()) != nullptr;
+	needs.history = needs.ground ? GroundRenderer::HistoryOf(m_Scene->groundOptions) : m_Scene->asr.historyDots;
+	return needs;
 }
 
 void MapView::Pan(int dx, int dy)
@@ -171,10 +220,16 @@ void MapView::Draw(HDC dc, int left, int top)
 		return;
 	const int saved = SaveDC(dc);
 	IntersectClipRect(dc, left, top, left + width, top + height);
-	OffsetViewportOrgEx(dc, left, top, NULL);
-	static const TagFamily builtIn;	// without settings it draws EuroScope's own tag
-	const TagFamily* family = m_Scene->tags.Find(TagsInUse());
-	m_Renderer.DrawTraffic(dc, *m_Scene, m_Projection, *m_Traffic, !tags ? nullptr : family != nullptr ? family : &builtIn);
+	const std::string inUse = TagsInUse();
+	if (const GroundProfile* ground = Ground(inUse))
+		m_GroundRenderer.Draw(dc, left, top, *m_Scene, m_Projection, *m_Traffic, *ground, tags);
+	else
+	{
+		OffsetViewportOrgEx(dc, left, top, NULL);
+		static const TagFamily builtIn;	// without settings it draws EuroScope's own tag
+		const TagFamily* family = m_Scene->tags.Find(inUse);
+		m_Renderer.DrawTraffic(dc, *m_Scene, m_Projection, *m_Traffic, !tags ? nullptr : family != nullptr ? family : &builtIn);
+	}
 	RestoreDC(dc, saved);
 }
 

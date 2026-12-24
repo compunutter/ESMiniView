@@ -315,7 +315,7 @@ void Renderer::DrawTraffic(HDC dc, const Scene& scene, const Projection& project
 {
 	SetBkMode(dc, TRANSPARENT);
 	SetTextAlign(dc, TA_LEFT | TA_TOP);
-	for (const Target& target : traffic)
+	for (const Target& target : traffic.targets)
 	{
 		const int altitude = target.altitude;
 		if (scene.asr.below > 0 && target.modeC && altitude < scene.asr.below)
@@ -345,7 +345,7 @@ void Renderer::DrawTarget(HDC dc, const Scene& scene, const Projection& projecti
 	const std::size_t dots = std::min<std::size_t>(target.history.size(), static_cast<std::size_t>(std::max(0, scene.asr.historyDots)));
 	for (std::size_t i = 0; i < dots; ++i)
 	{
-		const Pixel dot = projection.ToPixel(scene.ToWorld(target.history[i]));
+		const Pixel dot = projection.ToPixel(scene.ToWorld(target.history[i].position));
 		DrawShape(dc, history, dot.x, dot.y, style.color);
 	}
 

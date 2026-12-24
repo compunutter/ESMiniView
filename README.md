@@ -30,6 +30,22 @@ The menu can also reset pan and zoom, choose another view, and turn aircraft and
 
 **Tags** in the menu lists the tag families in the profile's tag settings, to use in this window instead of the one the view asks for. The choice stays when the window shows another view. Where the profile of that view has no such family, the view's own is used. Families that are *mostly left out* are made of items from another plugin, which cannot be read, so little more than the callsign and level remains of them.
 
+## Ground labels
+
+A ground view made for vSMR (display type *SMR radar display*) shows aircraft the way vSMR does: the outline of the aircraft in its real size, where it has been, and a coloured label. The settings are vSMR's own, so there is nothing to set up:
+
+- `vSMR_Profiles.json`, from the folder of the vSMR plugin that the EuroScope profile loads, for the label contents, colours, filters, stand areas and runway areas.
+- `aircraft-data.csv` beside it, for the size of each aircraft type.
+- The view, for the airport, the vSMR profile, the font size and which of type, SID and wake category to show.
+
+The vSMR profiles are at the end of the **Tags** menu, so another one can be chosen for a window, or ground labels for an ordinary view, or a tag family for a ground view. `.miniview tags vsmr` goes back to the vSMR profile the view asks for.
+
+The assigned stand is the one UK Controller Plugin has given the aircraft. The colour for an occupied runway is used on the runways that are active in EuroScope.
+
+Where aircraft are close together their labels are spread out around them, so the arrangement can differ from vSMR's.
+
+These parts of vSMR are not there: runway alerts, acquiring and releasing targets by hand, its own small windows and lists, and separate colours for push, taxi and departure.
+
 ## More windows
 
 **New window** in the right-click menu opens another one, ready to choose a view of the same profile. **Windows** in that menu lists them all, hidden ones too, and shows or hides the one you choose. **Remove this window** is for good. The last window can only be hidden.
@@ -46,6 +62,7 @@ Every window has a number, which is in its title bar when there is more than one
 | `.miniview reload` | Read the profiles, views, sector and settings files again |
 | `.miniview rotate 90` | Turn all maps to 90 degrees clockwise from north up. Without a number, as each view asks |
 | `.miniview tags NOVA 9000` | Use this tag family in all windows. Without a name, the one each view asks for |
+| `.miniview tags vsmr` | Use vSMR's ground labels in all windows. `.miniview tags vSMR Easy/Observer` picks one of its profiles |
 | `.miniview 2` | Show or hide window 2. `on`, `off`, `reset`, `reload`, `rotate` and `tags` work here too |
 | `.miniview 2 name Tower` | Give window 2 a name for its title bar. Without a name, take it away |
 | `.miniview 2 remove` | Remove window 2 |
@@ -56,18 +73,19 @@ The place, size, view, pan, zoom, rotation and tag family of every window are ke
 
 There is a limit of 50, only to stop a stuck key. With the UK pack the first window takes about 10 MB of memory and each further one about 2 MB.
 
-What costs time is drawing the aircraft again when they move, which happens on the thread EuroScope itself runs on. The plugin measures it and keeps to about a tenth of that thread, by updating less often when there is more to draw. A few windows follow EuroScope within a fraction of a second. Twenty windows with 150 aircraft took 8 to 11 % of one processor core, which by that rule means an update about every 0.6 seconds.
+What costs time is drawing the aircraft again when they move, which happens on the thread EuroScope itself runs on. The plugin measures it and keeps to about a tenth of that thread, by updating less often when there is more to draw. A few windows follow EuroScope within a fraction of a second. Twenty windows with 150 aircraft took 8 to 11 % of one processor core, which by that rule means an update about every 0.6 seconds. One window with ground labels for 150 aircraft on one airfield took 8 %.
+
 ## What is drawn
 
 EuroScope has no way for a plugin to ask it for another radar picture, so the plugin reads the same files and draws the picture itself: sector lines, regions, labels, free text, airports, runways, fixes, navaids, airways, extended centrelines and rotation, in the colours and fonts of the profile's symbology.
 
-Aircraft come from the running session, with the symbols, history dots, leader lines, altitude filter and tag family the view asks for, unless you choose another family.
+Aircraft come from the running session, with the symbols, history dots, leader lines, altitude filter and tag family the view asks for, unless you choose another family. Ground views use [ground labels](#ground-labels) instead.
 
 If a view or profile names a sector file that is not there, the newest one of the same name is used and a line in the `ESMiniView` chat tab says so. This happens when a new AIRAC cycle has been installed but the profiles still name the old one.
 
 ### Differences from a real EuroScope view
 
-- What other plugins draw is not there: TopSky maps and menus, vSMR and so on.
+- What other plugins draw is not there, such as TopSky maps and menus. vSMR's ground labels are the exception.
 - Tag items supplied by other plugins cannot be read. The callsign and the UK intention code are replaced by EuroScope's callsign and destination. The others are left out.
 - Tags cannot be clicked or moved, and there is no detailed tag.
 - Arrival times in tags are left empty.
@@ -92,7 +110,7 @@ Open [ESMiniView.sln](ESMiniView.sln), choose **Release** and **Win32**, and bui
 
 | Program | Purpose |
 |---|---|
-| `unit_tests` | Checks the file readers, tags, projection, commands, window placement and background loading |
+| `unit_tests` | Checks the file readers, tags, ground labels, projection, commands, window placement and background loading |
 | `load_pack <folder>` | Loads and draws every view of every profile below a folder |
 | `render_asr <prf> <asr> <width> <height> <out.bmp> [reference.bmp]` | Draws one view, and compares it with a picture of the same view in EuroScope |
-| `many_windows <folder>` | Measures the memory and drawing time of up to 50 views at once, with 150 aircraft |
+| `many_windows <folder>` | Measures the memory and drawing time of up to 50 views at once, with 150 aircraft, and of ground labels |

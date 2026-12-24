@@ -12,7 +12,7 @@
 namespace ESMiniView
 {
 
-// Copies every aircraft EuroScope knows of, with up to the given number of past positions.
-Traffic CollectTraffic(EuroScopePlugIn::CPlugIn& plugin, int history);
+// Copies every aircraft EuroScope knows of.
+Traffic CollectTraffic(EuroScopePlugIn::CPlugIn& plugin, const TrafficNeeds& needs);
 
 } // namespace ESMiniView

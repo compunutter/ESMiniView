@@ -11,7 +11,7 @@ struct WindowCommand
 
 	Action action = Action::Unknown;
 	int number = 0;		// the window it is for, or 0 for all of them
-	std::string text;	// the new name, the degrees or the tag family
+	std::string text;	// the new name, the degrees or the tags
 };
 
 // Reads ".miniview [number] [action] [text]". False when the line is not meant for this

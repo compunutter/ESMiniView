@@ -22,6 +22,7 @@ struct Profile
 	std::string symbology;
 	std::string general;
 	std::string tags;
+	std::string ground;		// settings of the vSMR plugin, when the profile loads that
 	std::vector<ViewReference> views;
 };
 

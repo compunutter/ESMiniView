@@ -20,6 +20,12 @@ bool IsItemType(std::string_view type)
 	return types.count(type) != 0;
 }
 
+// Two editions of the plugin are about: "vSMR" and "vSMR Vatsim UK".
+bool IsGroundPlugin(std::string_view name)
+{
+	return name.substr(0, 4) == "vSMR";
+}
+
 } // namespace
 
 bool LoadAsr(const std::string& path, AsrFile& asr)
@@ -61,6 +67,12 @@ bool LoadAsr(const std::string& path, AsrFile& asr)
 			asr.north = ToDouble(fields[2]);
 			asr.east = ToDouble(fields[3]);
 			asr.hasArea = asr.north > asr.south && asr.east > asr.west;
+		}
+		else if (key == "PLUGIN")
+		{
+			std::string_view plugin, option, setting;
+			if (SplitThree(value, ':', plugin, option, setting) && IsGroundPlugin(plugin))
+				asr.ground[std::string(option)] = Trim(std::string(setting));
 		}
 		else if (key == "DisplayTypeName")
 			asr.displayType = std::string(value);

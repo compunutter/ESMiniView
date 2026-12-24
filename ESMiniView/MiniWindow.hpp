@@ -79,7 +79,7 @@ public:
 
 	// Traffic is only collected while a window shows some.
 	bool WantsTraffic() const;
-	int HistoryDots() const;
+	TrafficNeeds Needs() const { return m_Map.Needs(); }
 	void SetTraffic(std::shared_ptr<const Traffic> traffic);
 	void RequestTraffic();
 

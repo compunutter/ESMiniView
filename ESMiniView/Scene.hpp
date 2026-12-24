@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Asr.hpp"
+#include "GroundLabels.hpp"
 #include "Profile.hpp"
 #include "Projection.hpp"
 #include "Sector.hpp"
@@ -62,6 +63,8 @@ struct Scene
 	AsrFile asr;
 	Symbology symbology;
 	TagSettings tags;
+	GroundSettings ground;
+	GroundOptions groundOptions;
 	std::shared_ptr<const SectorData> sector;
 	std::string note;		// something the user should know, such as a substituted file
 

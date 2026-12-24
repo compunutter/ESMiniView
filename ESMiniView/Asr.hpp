@@ -34,6 +34,7 @@ struct AsrFile
 	bool showLeader = false;
 	bool showStandby = false;
 	int historyDots = 0;
+	std::map<std::string, std::string> ground;	// what the vSMR plugin saved in the view
 
 	std::vector<AsrItem> items;
 };

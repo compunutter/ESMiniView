@@ -2,6 +2,7 @@
 //
 //   many_windows <folder>
 
+#include "../ESMiniView/GroundRenderer.hpp"
 #include "../ESMiniView/Paths.hpp"
 #include "../ESMiniView/Renderer.hpp"
 
@@ -47,8 +48,26 @@ Traffic Aircraft(int count, const GeoPoint& middle)
 		target.type = "A320";
 		target.finalAltitude = 36000;
 		for (int dot = 1; dot <= 5; ++dot)
-			target.history.push_back({ target.position.lat - dot * 0.004, target.position.lon });
-		traffic.push_back(target);
+			target.history.push_back({ { target.position.lat - dot * 0.004, target.position.lon }, target.track });
+		traffic.targets.push_back(target);
+	}
+	return traffic;
+}
+
+// All of them within a mile and a half, which is worse than any airport.
+Traffic OnTheGround(int count, const GeoPoint& middle, const std::string& airport)
+{
+	Traffic traffic = Aircraft(count, middle);
+	for (Target& target : traffic.targets)
+	{
+		target.position = { middle.lat + (target.position.lat - middle.lat) / 50.0, middle.lon + (target.position.lon - middle.lon) / 50.0 };
+		for (PastPosition& past : target.history)
+			past.position = { target.position.lat - 0.0005, target.position.lon };
+		target.altitude = 200;
+		target.groundSpeed = 15;
+		target.planned = true;
+		target.assignedSquawk = target.squawk;
+		target.origin = airport;
 	}
 	return traffic;
 }
@@ -72,6 +91,8 @@ int main(int count, char** arguments)
 	const int height = 380;
 	const HDC screen = GetDC(NULL);
 	Renderer renderer;
+	GroundRenderer groundRenderer;
+	bool measured = false;
 	std::vector<std::shared_ptr<const Scene>> scenes;
 	double map = 0.0;
 	double aircraft = 0.0;
@@ -106,6 +127,18 @@ int main(int count, char** arguments)
 			renderer.DrawTraffic(dc, *scene, projection, traffic, scene->tags.Find(scene->asr.tagFamily));
 			GdiFlush();
 			aircraft += Since(start);
+
+			if (!measured && scene->asr.displayType.compare(0, 3, "SMR") == 0 && !scene->ground.Names().empty())
+			{
+				measured = true;
+				const Traffic crowd = OnTheGround(150, { (scene->asr.south + scene->asr.north) / 2.0, (scene->asr.west + scene->asr.east) / 2.0 }, scene->groundOptions.airport);
+				const GroundProfile& ground = *scene->ground.Find(scene->ground.Names().front());
+				start = std::chrono::steady_clock::now();
+				for (int i = 0; i < 10; ++i)
+					groundRenderer.Draw(dc, 0, 0, *scene, projection, crowd, ground, true);
+				GdiFlush();
+				printf("   ground labels: %.1f ms for 150 aircraft on %s\n", Since(start) / 10.0, scene->name.c_str());
+			}
 
 			const std::size_t held = scenes.size();
 			if (held == 1 || held % 10 == 0)

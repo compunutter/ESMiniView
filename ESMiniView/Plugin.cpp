@@ -64,7 +64,7 @@ CESMiniViewPlugin::CESMiniViewPlugin()
 	: EuroScopePlugIn::CPlugIn(
 		EuroScopePlugIn::COMPATIBILITY_CODE,
 		"ESMiniView",
-		"1.2.0",
+		"1.3.0",
 		"George Complin",
 		"Copyright (C) 2026 George Complin")
 	, m_ActiveProfile(FindActiveProfile())
@@ -182,13 +182,18 @@ void CESMiniViewPlugin::RequestTraffic()
 
 void CESMiniViewPlugin::RefreshTraffic()
 {
-	int history = 0;
+	TrafficNeeds needs;
 	for (const auto& window : m_Windows)
-		if (window->WantsTraffic())
-			history = std::max(history, window->HistoryDots());
+	{
+		if (!window->WantsTraffic())
+			continue;
+		const TrafficNeeds wanted = window->Needs();
+		needs.history = std::max(needs.history, wanted.history);
+		needs.ground = needs.ground || wanted.ground;
+	}
 
 	const auto start = std::chrono::steady_clock::now();
-	const std::shared_ptr<const Traffic> traffic = std::make_shared<Traffic>(CollectTraffic(*this, history));
+	const std::shared_ptr<const Traffic> traffic = std::make_shared<Traffic>(CollectTraffic(*this, needs));
 	for (const auto& window : m_Windows)
 		if (window->WantsTraffic())
 			window->SetTraffic(traffic);

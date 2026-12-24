@@ -76,6 +76,8 @@ bool LoadProfile(const std::string& path, Profile& profile)
 			fastKeys.push_back({ TrailingNumber(key), std::string(value) });
 		else if (section == "RecentFiles")
 			recent.push_back({ TrailingNumber(key), std::string(value) });
+		else if (section == "Plugins" && Lower(FileName(std::string(value))) == "vsmr.dll")
+			profile.ground = DirectoryOf(ResolveReference(directory, std::string(value))) + "\\vSMR_Profiles.json";
 		else if (section == "Settings")
 		{
 			std::string* target = NULL;

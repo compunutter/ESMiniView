@@ -72,7 +72,7 @@
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <ModuleDefinitionFile>ESMiniView.def</ModuleDefinitionFile>
       <AdditionalLibraryDirectories>$(ProjectDir)sdk;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>EuroScopePlugInDll.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>EuroScopePlugInDll.lib;gdiplus.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
@@ -94,12 +94,15 @@
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <ModuleDefinitionFile>ESMiniView.def</ModuleDefinitionFile>
       <AdditionalLibraryDirectories>$(ProjectDir)sdk;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>EuroScopePlugInDll.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>EuroScopePlugInDll.lib;gdiplus.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Asr.cpp" />
     <ClCompile Include="ESMiniView.cpp" />
+    <ClCompile Include="GroundLabels.cpp" />
+    <ClCompile Include="GroundRenderer.cpp" />
+    <ClCompile Include="Json.cpp" />
     <ClCompile Include="MapView.cpp" />
     <ClCompile Include="MiniWindow.cpp" />
     <ClCompile Include="Paths.cpp" />
@@ -118,6 +121,9 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Asr.hpp" />
+    <ClInclude Include="GroundLabels.hpp" />
+    <ClInclude Include="GroundRenderer.hpp" />
+    <ClInclude Include="Json.hpp" />
     <ClInclude Include="Layout.hpp" />
     <ClInclude Include="MapView.hpp" />
     <ClInclude Include="MiniWindow.hpp" />

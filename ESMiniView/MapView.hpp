@@ -1,9 +1,11 @@
 #pragma once
 
+#include "GroundRenderer.hpp"
 #include "Renderer.hpp"
 
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace ESMiniView
 {
@@ -49,12 +51,19 @@ public:
 
 	bool aircraft = true;
 	bool tags = true;
-	std::string tagFamily;	// instead of the one the view asks for, or empty
 
-	// The family chosen, unless this profile does not have it.
-	std::string TagsInUse() const;
+	// What to use instead of the tags the view asks for, or empty. This is the name of a tag
+	// family, or "vSMR" and the name of one of that plugin's profiles.
+	std::string tagFamily;
+
+	std::vector<std::string> TagChoices() const;
+	std::string TagsOfView() const;
+	std::string GroundLabelsOfView() const;	// empty when the profile has none
+	std::string TagsInUse() const;		// the choice, unless this profile does not have it
+	TrafficNeeds Needs() const;
 
 private:
+	const GroundProfile* Ground(const std::string& name) const;
 	void Release();
 	void SetRotation(double degrees);
 
@@ -62,6 +71,7 @@ private:
 	std::shared_ptr<const Traffic> m_Traffic;
 	Projection m_Projection;
 	Renderer m_Renderer;
+	GroundRenderer m_GroundRenderer;
 	HBITMAP m_Bitmap = NULL;
 	int m_BitmapWidth = 0;
 	int m_BitmapHeight = 0;

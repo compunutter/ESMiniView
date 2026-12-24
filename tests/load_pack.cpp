@@ -29,7 +29,7 @@ int main(int count, char** arguments)
 	const HDC dc = CreateCompatibleDC(screen);
 	SelectObject(dc, CreateCompatibleBitmap(screen, width, height));
 
-	int profiles = 0, views = 0, missing = 0, failed = 0, noted = 0, empty = 0;
+	int profiles = 0, views = 0, missing = 0, failed = 0, noted = 0, empty = 0, ground = 0, labelled = 0;
 	double slowestLoad = 0.0, slowestDraw = 0.0;
 	std::string slowLoad, slowDraw;
 	std::set<std::string> done;
@@ -72,6 +72,11 @@ int main(int count, char** arguments)
 			}
 			held = scene->sector;
 			noted += scene->note.empty() ? 0 : 1;
+			if (scene->asr.displayType.compare(0, 3, "SMR") == 0)
+			{
+				++ground;
+				labelled += scene->ground.Names().empty() ? 0 : 1;
+			}
 			if (scene->lines.empty() && scene->polygons.empty() && scene->symbols.empty() && scene->texts.empty())
 			{
 				printf("%s, %s: nothing to draw\n", FileName(profile.path).c_str(), view.name.c_str());
@@ -96,6 +101,7 @@ int main(int count, char** arguments)
 	}
 	printf("%d profiles, %d views named, %d of those files missing, %d different ones loaded\n", profiles, views, missing, static_cast<int>(done.size()));
 	printf("%d failed, %d empty, %d with a note\n", failed, empty, noted);
+	printf("%d ground radar views, %d of them with ground labels\n", ground, labelled);
 	printf("slowest load %.0f ms (%s), slowest %dx%d drawing %.1f ms (%s)\n", slowestLoad, slowLoad.c_str(), width, height, slowestDraw, slowDraw.c_str());
 	return failed == 0 ? 0 : 1;
 }

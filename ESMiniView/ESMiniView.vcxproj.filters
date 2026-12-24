@@ -21,6 +21,15 @@
     <ClCompile Include="ESMiniView.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="GroundLabels.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="GroundRenderer.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Json.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="MapView.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -69,6 +78,15 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Asr.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="GroundLabels.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="GroundRenderer.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Json.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Layout.hpp">
