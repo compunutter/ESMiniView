@@ -4,11 +4,17 @@ EuroScope plugin that shows more radar views in small windows inside the main on
 
 Each window can be moved, resized, collapsed, panned and zoomed. It draws any view (`.asr` file) of any profile (`.prf` file), whichever views EuroScope itself has open.
 
+![A Gatwick radar view in EuroScope with three mini windows on top: the Gatwick and Heathrow ground views and the Gatwick approach](docs/overview.png)
+
+*A radar view with three mini windows. The traffic in all pictures here is made up.*
+
 ## Choosing a view
 
 1. The first window starts with the profiles in the folder of the profile EuroScope is running, which is marked *in use*. **Browse for another profile...** opens one from anywhere else.
 2. Choosing a profile lists the views it names. A view whose file is missing is greyed out.
 3. Choosing a view draws it. The menu button at the top left goes back to the list.
+
+![The list of profiles, and the list of views after choosing one](docs/choose-view.png)
 
 ## Using a window
 
@@ -30,9 +36,15 @@ The menu can also reset pan and zoom, choose another view, and turn aircraft and
 
 **Tags** in the menu lists the tag families in the profile's tag settings, to use in this window instead of the one the view asks for. The choice stays when the window shows another view. Where the profile of that view has no such family, the view's own is used. Families that are *mostly left out* are made of items from another plugin, which cannot be read, so little more than the callsign and level remains of them.
 
+![The right-click menu with the Tags list open](docs/tags-menu.png)
+
 ## Ground labels
 
-A ground view made for vSMR (display type *SMR radar display*) shows aircraft the way vSMR does: the outline of the aircraft in its real size, where it has been, and a coloured label. The settings are vSMR's own, so there is nothing to set up:
+A ground view made for vSMR (display type *SMR radar display*) shows aircraft the way vSMR does: the outline of the aircraft in its real size, where it has been, and a coloured label.
+
+![A ground view of Gatwick: departures with blue labels, arrivals with red ones that also show the stand](docs/ground-labels.png)
+
+The settings are vSMR's own, so there is nothing to set up:
 
 - `vSMR_Profiles.json`, from the folder of the vSMR plugin that the EuroScope profile loads, for the label contents, colours, filters, stand areas and runway areas.
 - `aircraft-data.csv` beside it, for the size of each aircraft type.
