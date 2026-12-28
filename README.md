@@ -78,6 +78,8 @@ Every window has a number, which is in its title bar when there is more than one
 | `.miniview 2` | Show or hide window 2. `on`, `off`, `reset`, `reload`, `rotate` and `tags` work here too |
 | `.miniview 2 name Tower` | Give window 2 a name for its title bar. Without a name, take it away |
 | `.miniview 2 remove` | Remove window 2 |
+| `.miniview update` | Look for a new version, and open its page in your browser if there is one |
+| `.miniview update off` / `.miniview update on` | Whether to look when EuroScope starts |
 
 The place, size, view, pan, zoom, rotation and tag family of every window are kept with the profile's plug-in settings. EuroScope asks to save those when it closes.
 
@@ -106,9 +108,19 @@ If a view or profile names a sector file that is not there, the newest one of th
 
 ## Install
 
-EuroScope is 32-bit. Build **Release | Win32** and load `bin\Win32\Release\ESMiniView.dll`.
+Download `ESMiniView.dll` from the [latest release](https://github.com/compunutter/ESMiniView/releases/latest), or [build it](#build). Keep it in a folder where it can stay.
 
 Other SET → Plug-ins → Load, and select `ESMiniView.dll`. The window is not part of a radar screen, so there are no display types to allow.
+
+If EuroScope will not load it, right click the DLL, choose Properties and tick **Unblock** if it is there.
+
+To update, close EuroScope and replace the DLL.
+
+### New versions
+
+When EuroScope starts, the plugin asks GitHub in the background which version is the latest, and says so in the `ESMiniView` chat tab if there is a newer one. It downloads and replaces nothing by itself, and sends nothing about you or your EuroScope. If GitHub cannot be reached, it says nothing.
+
+`.miniview update off` stops that for all profiles. It puts a file `ESMiniView-no-update-check.txt` next to the DLL, so whoever makes a pack can turn it off for everyone who gets it. If the plugin may not write there, the file goes in `%APPDATA%\EuroScope` instead.
 
 ## Build
 
@@ -122,7 +134,7 @@ Open [ESMiniView.sln](ESMiniView.sln), choose **Release** and **Win32**, and bui
 
 | Program | Purpose |
 |---|---|
-| `unit_tests` | Checks the file readers, tags, ground labels, projection, commands, window placement and background loading |
+| `unit_tests` | Checks the file readers, tags, ground labels, projection, commands, window placement, background loading and version numbers |
 | `load_pack <folder>` | Loads and draws every view of every profile below a folder |
 | `render_asr <prf> <asr> <width> <height> <out.bmp> [reference.bmp]` | Draws one view, and compares it with a picture of the same view in EuroScope |
 | `many_windows <folder>` | Measures the memory and drawing time of up to 50 views at once, with 150 aircraft, and of ground labels |

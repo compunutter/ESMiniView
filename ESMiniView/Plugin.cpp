@@ -6,6 +6,8 @@
 #include "TextLines.hpp"
 #include "TrafficSource.hpp"
 
+#include <shellapi.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -64,7 +66,7 @@ CESMiniViewPlugin::CESMiniViewPlugin()
 	: EuroScopePlugIn::CPlugIn(
 		EuroScopePlugIn::COMPATIBILITY_CODE,
 		"ESMiniView",
-		"1.3.0",
+		kVersion,
 		"George Complin",
 		"Copyright (C) 2026 George Complin")
 	, m_ActiveProfile(FindActiveProfile())
@@ -83,6 +85,8 @@ void CESMiniViewPlugin::CreateWindows()
 		return;
 	for (const int number : LoadNumbers())
 		m_Windows.push_back(std::make_unique<MiniWindow>(number, m_Owner, LoadSettings(number), *this));
+	if (ChecksAtStart(NoUpdateFiles()))
+		m_Update.Start();
 }
 
 std::vector<MiniWindow*> CESMiniViewPlugin::Windows()
@@ -157,6 +161,7 @@ void CESMiniViewPlugin::OnTimer(int Counter)
 	m_Removed.clear();
 	if (m_Windows.empty())
 		CreateWindows();
+	TellUpdate();
 
 	// Position updates drive the picture. This catches what they do not announce, such as
 	// aircraft that have gone and changes to a flight plan.
@@ -220,7 +225,7 @@ bool CESMiniViewPlugin::OnCompileCommand(const char* sCommandLine)
 	if (m_Windows.empty())
 		Tell("EuroScope's main window was not found");
 	else if (command.action == WindowCommand::Action::Unknown)
-		Tell("Usage: .miniview, or with on, off, reset, reload, rotate 90, tags AC, new, list. For one window .miniview 2, or with any of these but new and list, or name Tower, remove");
+		Tell("Usage: .miniview, or with on, off, reset, reload, rotate 90, tags AC, new, list, update. For one window .miniview 2, or with any of these but the last three, or name Tower, remove");
 	else if (command.number == 0)
 		Run(command);
 	else
@@ -276,6 +281,9 @@ void CESMiniViewPlugin::Run(const WindowCommand& command)
 		for (const auto& window : m_Windows)
 			Tell(std::to_string(window->Number()) + "   " + window->Title() + (window->IsShown() ? "" : "   (hidden)"));
 		break;
+	case WindowCommand::Action::Update:
+		RunUpdate(command.text);
+		break;
 	default:
 		break;
 	}
@@ -330,6 +338,44 @@ std::string CESMiniViewPlugin::ActiveProfile()
 void CESMiniViewPlugin::Tell(const std::string& message)
 {
 	DisplayUserMessage("ESMiniView", "ESMiniView", message.c_str(), true, true, false, false, false);
+}
+
+// ---- updates ---------------------------------------------------------------------------
+
+void CESMiniViewPlugin::RunUpdate(const std::string& text)
+{
+	if (text.empty())
+	{
+		m_Asked = true;
+		m_Update.Start();
+		return;
+	}
+	const bool on = text == "on";
+	const std::vector<std::string> files = NoUpdateFiles();
+	if (!SetChecksAtStart(files, on))
+		Tell("This could not be saved in " + (files.empty() ? std::string("a file") : DirectoryOf(files.front())));
+	else
+		Tell(on ? "ESMiniView looks for a new version when EuroScope starts"
+			: "ESMiniView no longer looks for a new version. To do it by hand: .miniview update");
+}
+
+void CESMiniViewPlugin::TellUpdate()
+{
+	std::string version;
+	if (!m_Update.Finished(version))
+		return;
+	const bool asked = m_Asked;
+	m_Asked = false;
+	if (UpdateCheck::IsNewer(version, kVersion))
+	{
+		Tell("ESMiniView " + version + " is available. You have " + kVersion
+			+ (asked ? ". Its page opens in your browser: " : ". Type .miniview update to open its page: ") + kReleases);
+		if (asked)
+			ShellExecuteA(m_Owner, "open", kReleases, NULL, NULL, SW_SHOWNORMAL);
+	}
+	else if (asked)
+		Tell(version.empty() ? std::string("GitHub could not be reached to look for a new version")
+			: std::string("ESMiniView ") + kVersion + " is the latest version");
 }
 
 // ---- settings --------------------------------------------------------------------------

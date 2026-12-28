@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MiniWindow.hpp"
+#include "Updates.hpp"
 #include "WindowCommands.hpp"
 
 #include <EuroScopePlugIn.h>
@@ -35,6 +36,8 @@ private:
 	void RequestTraffic();
 	void Run(const ESMiniView::WindowCommand& command);
 	void Run(const ESMiniView::WindowCommand& command, ESMiniView::MiniWindow& window);
+	void RunUpdate(const std::string& text);
+	void TellUpdate();
 	RECT PlaceFor(const RECT& wanted, const std::vector<RECT>& taken) const;
 
 	ESMiniView::WindowSettings LoadSettings(int number);
@@ -46,6 +49,8 @@ private:
 	std::string m_ActiveProfile;
 	HWND m_Owner = NULL;
 	double m_RefreshTime = 0.0;		// ms the last traffic refresh took
+	ESMiniView::UpdateCheck m_Update;
+	bool m_Asked = false;			// for a new version, by command
 	std::vector<std::unique_ptr<ESMiniView::MiniWindow>> m_Windows;	// sorted by number, never empty once made
 
 	// Removed by a click on their own menu, so they are still running when they are taken

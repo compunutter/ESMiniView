@@ -1,8 +1,9 @@
 #include <winver.h>
+#include "Version.h"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 1,3,0,0
- PRODUCTVERSION 1,3,0,0
+ FILEVERSION ESMINIVIEW_FILE_VERSION
+ PRODUCTVERSION ESMINIVIEW_FILE_VERSION
  FILEFLAGSMASK 0x3fL
  FILEFLAGS 0x0L
  FILEOS 0x40004L
@@ -15,12 +16,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "George Complin"
             VALUE "FileDescription", "ESMiniView EuroScope plugin"
-            VALUE "FileVersion", "1.3.0.0"
+            VALUE "FileVersion", ESMINIVIEW_VERSION
             VALUE "InternalName", "ESMiniView.dll"
             VALUE "LegalCopyright", "Copyright (C) 2026 George Complin"
             VALUE "OriginalFilename", "ESMiniView.dll"
             VALUE "ProductName", "ESMiniView"
-            VALUE "ProductVersion", "1.3.0.0"
+            VALUE "ProductVersion", ESMINIVIEW_VERSION
         END
     END
     BLOCK "VarFileInfo"

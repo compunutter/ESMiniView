@@ -117,6 +117,7 @@
     <ClCompile Include="Symbology.cpp" />
     <ClCompile Include="Tags.cpp" />
     <ClCompile Include="TrafficSource.cpp" />
+    <ClCompile Include="Updates.cpp" />
     <ClCompile Include="WindowCommands.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -143,6 +144,8 @@
     <ClInclude Include="Theme.hpp" />
     <ClInclude Include="Traffic.hpp" />
     <ClInclude Include="TrafficSource.hpp" />
+    <ClInclude Include="Updates.hpp" />
+    <ClInclude Include="Version.h" />
     <ClInclude Include="WindowCommands.hpp" />
     <ClInclude Include="sdk\EuroScopePlugIn.h" />
   </ItemGroup>

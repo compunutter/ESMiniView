@@ -75,12 +75,19 @@ bool ParseCommand(const std::string& line, WindowCommand& command)
 		{ "remove", Action::Remove, false, true, false },
 		{ "rotate", Action::Rotate, true, true, true },
 		{ "tags", Action::Tags, true, true, true },
+		{ "update", Action::Update, true, false, true },
 	};
 	word = Lower(word);
 	for (const Entry& entry : entries)
 	{
 		if (word != entry.word || !(numbered ? entry.one : entry.all))
 			continue;
+		if (entry.action == Action::Update && !rest.empty())
+		{
+			rest = Lower(rest);
+			if (rest != "on" && rest != "off")
+				return true;
+		}
 		if (!rest.empty() && (!entry.text || (entry.action == Action::Rotate && !IsAngle(rest))))
 			return true;
 		command.text = rest;

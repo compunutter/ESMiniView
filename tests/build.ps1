@@ -5,7 +5,7 @@ $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.
 $bin = Join-Path $PSScriptRoot 'bin'
 $obj = Join-Path $bin 'obj'
 New-Item -ItemType Directory -Force $obj | Out-Null
-$core = 'Asr', 'GroundLabels', 'GroundRenderer', 'Json', 'MapView', 'Paths', 'Profile', 'ProfileFinder', 'Renderer', 'Scene', 'SceneLoader', 'Sector', 'Symbology', 'Tags', 'WindowCommands' |
+$core = 'Asr', 'GroundLabels', 'GroundRenderer', 'Json', 'MapView', 'Paths', 'Profile', 'ProfileFinder', 'Renderer', 'Scene', 'SceneLoader', 'Sector', 'Symbology', 'Tags', 'Updates', 'WindowCommands' |
 	ForEach-Object { "`"$PSScriptRoot\..\ESMiniView\$_.cpp`"" }
 $libraries = 'user32.lib gdi32.lib gdiplus.lib advapi32.lib shell32.lib'
 $setup = "call `"$vs\VC\Auxiliary\Build\vcvarsamd64_x86.bat`" >nul"

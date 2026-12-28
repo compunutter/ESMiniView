@@ -13,6 +13,7 @@
 #include "../ESMiniView/Scene.hpp"
 #include "../ESMiniView/SceneLoader.hpp"
 #include "../ESMiniView/Tags.hpp"
+#include "../ESMiniView/Updates.hpp"
 #include "../ESMiniView/WindowCommands.hpp"
 
 #include <cmath>
@@ -628,7 +629,7 @@ void TestMapView(const Folder& folder)
 // The parsed command in short, or "-" for a line that is not ours.
 std::string Parsed(const std::string& line)
 {
-	static const char* const names[] = { "unknown", "toggle", "show", "hide", "reset", "reload", "new", "list", "name", "remove", "rotate", "tags" };
+	static const char* const names[] = { "unknown", "toggle", "show", "hide", "reset", "reload", "new", "list", "name", "remove", "rotate", "tags", "update" };
 	WindowCommand command;
 	if (!ParseCommand(line, command))
 		return "-";
@@ -658,8 +659,13 @@ void TestCommands()
 	CHECK(Parsed(".miniview 3 tags NOVA 9000") == "3 tags NOVA 9000");
 	CHECK(Parsed(".miniview tags") == "0 tags");
 
+	CHECK(Parsed(".miniview update") == "0 update");
+	CHECK(Parsed(".miniview Update OFF") == "0 update off");
+	CHECK(Parsed(".miniview update now") == "0 unknown");
+
 	// These need a number, or cannot have one.
 	CHECK(Parsed(".miniview remove") == "0 unknown");
+	CHECK(Parsed(".miniview 2 update") == "2 unknown");
 	CHECK(Parsed(".miniview name Tower") == "0 unknown");
 	CHECK(Parsed(".miniview 2 new") == "2 unknown");
 	CHECK(Parsed(".miniview 0") == "0 unknown");
@@ -733,6 +739,37 @@ void TestLoader(const Folder& folder)
 	CHECK(true);
 }
 
+// All but asking GitHub.
+void TestUpdates(const Folder& folder)
+{
+	CHECK(UpdateCheck::VersionIn("https://github.com/compunutter/ESMiniView/releases/tag/v1.10.2") == "1.10.2");
+	for (const char* wrong : { "", "https://github.com/login", "https://github.com/x/releases", "/releases/tag/v", "/releases/tag/v1.4",
+		"/releases/tag/v1.4.0-beta", "/releases/tag/v1.4.0/x", "/releases/tag/v1.4.0.1", "/releases/tag/v1.-4.0", "/releases/tag/v1. 4.0" })
+		CHECK(UpdateCheck::VersionIn(wrong).empty());
+	CHECK(UpdateCheck::IsNewer("1.10.0", "1.9.9") && UpdateCheck::IsNewer("2.0.0", "1.9.9") && UpdateCheck::IsNewer("1.4.1", "1.4.0"));
+	CHECK(!UpdateCheck::IsNewer("1.4.0", "1.4.0") && !UpdateCheck::IsNewer("1.3.9", "1.4.0") && !UpdateCheck::IsNewer("", "1.4.0"));
+	CHECK(!UpdateCheck::IsNewer(kVersion, kVersion) && UpdateCheck::IsNewer(kVersion, "1.3.0"));
+
+	const std::vector<std::string> files = { folder.At("none\\off.txt"), folder.At("off.txt") };	// the first cannot be written
+	CHECK(ChecksAtStart(files));
+	CHECK(SetChecksAtStart(files, false) && !ChecksAtStart(files) && FileExists(files[1]));
+	CHECK(SetChecksAtStart(files, false) && !ChecksAtStart(files));
+	CHECK(SetChecksAtStart(files, true) && ChecksAtStart(files) && !FileExists(files[1]));
+	CHECK(SetChecksAtStart(files, true) && ChecksAtStart(files));
+	CHECK(!SetChecksAtStart({ files[0] }, false) && ChecksAtStart({ files[0] }));
+
+	const std::vector<std::string> places = { folder.At("one.txt"), folder.At("two.txt") };
+	CHECK(SetChecksAtStart(places, false) && FileExists(places[0]) && !FileExists(places[1]));
+	folder.Write("two.txt", "");
+	CHECK(SetChecksAtStart(places, true) && !FileExists(places[0]) && !FileExists(places[1]));
+
+	// Next to the program first.
+	char program[MAX_PATH] = "";
+	GetModuleFileNameA(NULL, program, sizeof(program));
+	const std::vector<std::string> real = NoUpdateFiles();
+	CHECK(real.size() == 2 && SamePath(DirectoryOf(real[0]), DirectoryOf(program)) && SamePath(DirectoryOf(real[1]), EuroScopeDataDirectory()));
+}
+
 } // namespace
 
 int main()
@@ -751,6 +788,7 @@ int main()
 	TestCommands();
 	TestLayout();
 	TestLoader(folder);
+	TestUpdates(folder);
 	printf("%d checks, %d failed\n", s_Checks, s_Failures);
 	return s_Failures == 0 ? 0 : 1;
 }
