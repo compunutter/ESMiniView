@@ -1,5 +1,6 @@
 #include "MiniWindow.hpp"
 
+#include "Layout.hpp"
 #include "Paths.hpp"
 #include "Theme.hpp"
 
@@ -22,10 +23,13 @@ const int kEdge = 4;		// frame, also what is grabbed to resize
 const int kCorner = 14;		// how far a corner reaches along the frame
 const int kBar = 22;
 const int kButton = 22;
+const int kStrip = 24;		// the row of buttons
+const int kWidestButton = 130;
 const int kMinWidth = 200;
 const int kMinHeight = 140;
 
 const UINT kMessageLoaded = WM_APP + 1;
+const UINT kMessageKeyboard = WM_APP + 2;
 const UINT_PTR kTimerTraffic = 1;
 
 // Picker rows that are not a file. Files use their index.
@@ -33,16 +37,26 @@ const int kRowBrowse = -1;
 const int kRowProfiles = -2;
 const int kRowViews = -3;
 
+// Buttons in the strip that are not a bookmark. Bookmarks use their index.
+const int kButtonNone = -1;
+const int kButtonGoTo = -2;
+const int kButtonAdd = -3;
+const int kButtonMore = -4;
+const int kButtonAccept = -5;
+const int kButtonCancel = -6;
+
 enum MenuCommand
 {
 	kMenuFit = 1, kMenuPick, kMenuAircraft, kMenuTags, kMenuNew, kMenuRemove, kMenuCollapse, kMenuHide,
-	kMenuRotationOfView, kMenuTagsOfView,
+	kMenuRotationOfView, kMenuTagsOfView, kMenuGoTo, kMenuBookmark, kMenuButtons,
 	kMenuWindow = 1000,		// and up, by number
 	kMenuRotation = 2000,	// and up, by degrees
-	kMenuFamily = 3000		// and up, by place in the tag settings
+	kMenuFamily = 3000,		// and up, by place in the tag settings
+	kMenuBookmarks = 5000	// and up, by place in the list
 };
 
 const double kTurnStep = 5.0;	// degrees for a notch of the wheel
+const std::size_t kMostPlaces = 300;
 
 // Every open window, for the hook that follows the main window. EuroScope calls plugins and
 // dispatches messages on one thread, so this needs no lock.
@@ -74,6 +88,28 @@ void Stroke(HDC dc, int x1, int y1, int x2, int y2)
 {
 	MoveToEx(dc, x1, y1, NULL);
 	LineTo(dc, x2, y2);
+}
+
+// What a list says about a place, next to its name.
+std::string PlaceNote(const Place& place)
+{
+	char distance[32];
+	snprintf(distance, sizeof(distance), place.distance < 10.0 ? "%.1f nm" : "%.0f nm", place.distance);
+	switch (place.kind)
+	{
+	case PlaceKind::Vor: return std::string("VOR   ") + distance;
+	case PlaceKind::Ndb: return std::string("NDB   ") + distance;
+	case PlaceKind::Fix: return std::string("fix   ") + distance;
+	default: return distance;
+	}
+}
+
+int Track(HWND window, HMENU menu, POINT point)
+{
+	ClientToScreen(window, &point);
+	const int command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y, 0, window, NULL);
+	DestroyMenu(menu);
+	return command;
 }
 
 } // namespace
@@ -135,6 +171,7 @@ MiniWindow::MiniWindow(int number, HWND owner, const WindowSettings& settings, M
 	, m_Place(settings.place)
 	, m_Shown(settings.shown)
 	, m_Collapsed(settings.collapsed)
+	, m_Buttons(settings.buttons)
 	, m_Profile(settings.profile)
 	, m_View(settings.view)
 {
@@ -145,8 +182,9 @@ MiniWindow::MiniWindow(int number, HWND owner, const WindowSettings& settings, M
 	m_Bold = MakeFont(FW_SEMIBOLD);
 
 	Attach(this);
-	CreateWindowExA(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, kClassName, "ESMiniView", WS_POPUP,
+	CreateWindowExA(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, kClassName, "ESMiniView", WS_POPUP | WS_CLIPCHILDREN,
 		0, 0, kMinWidth, kMinHeight, m_Owner, NULL, Module(), this);
+	m_Field.Create(m_Window, m_Font);
 
 	Open(settings.position);
 	Place();
@@ -175,6 +213,7 @@ WindowSettings MiniWindow::Settings() const
 	settings.aircraft = m_Map.aircraft;
 	settings.tags = m_Map.tags;
 	settings.tagFamily = m_Map.tagFamily;
+	settings.buttons = m_Buttons;
 	return settings;
 }
 
@@ -232,6 +271,8 @@ void MiniWindow::Show(bool show)
 {
 	if (show == m_Shown)
 		return;
+	if (!show)
+		CloseField();
 	m_Shown = show;
 	Place();
 	Changed();
@@ -265,6 +306,8 @@ void MiniWindow::Reset(const RECT& place)
 
 void MiniWindow::SetCollapsed(bool collapsed)
 {
+	if (collapsed)
+		CloseField();
 	m_Collapsed = collapsed;
 	Place();
 	Redraw();
@@ -278,9 +321,85 @@ RECT MiniWindow::BodyRect() const
 	RECT body = { 0, 0, 0, 0 };
 	GetClientRect(m_Window, &body);
 	InflateRect(&body, -kEdge, -kEdge);
-	body.top += kBar;
+	body.top += HasStrip() ? kBar + kStrip : kBar;
 	body.bottom = std::max(body.top, body.bottom);
 	return body;
+}
+
+// ---- the strip -------------------------------------------------------------------------
+
+bool MiniWindow::HasStrip() const
+{
+	return !m_Collapsed && (m_Typing != Typing::None || (m_Buttons && m_Page == Page::Map));
+}
+
+RECT MiniWindow::StripRect() const
+{
+	RECT client = { 0, 0, 0, 0 };
+	GetClientRect(m_Window, &client);
+	return { kEdge, kEdge + kBar, client.right - kEdge, kEdge + kBar + kStrip };
+}
+
+// The box to type in. What is typed stands in front of it, and buttons to end it follow.
+RECT MiniWindow::FieldRect() const
+{
+	RECT box = StripRect();
+	InflateRect(&box, 0, -2);
+	box.left += m_Typing == Typing::Place ? 44 : 48;
+	box.right -= m_Typing == Typing::Place ? kButton + 4 : 2 * kButton + 4;
+	return box;
+}
+
+std::vector<MiniWindow::StripButton> MiniWindow::Strip() const
+{
+	std::vector<StripButton> buttons;
+	if (!HasStrip())
+		return buttons;
+	RECT strip = StripRect();
+	InflateRect(&strip, 0, -2);
+	const auto add = [&](int id, LONG left, LONG right, const std::string& text)
+	{
+		StripButton button;
+		button.id = id;
+		button.box = { left, strip.top, right, strip.bottom };
+		button.text = text;
+		buttons.push_back(button);
+	};
+	if (m_Typing != Typing::None)
+	{
+		if (m_Typing != Typing::Place)
+			add(kButtonAccept, strip.right - 2 * kButton, strip.right - kButton, "");
+		add(kButtonCancel, strip.right - kButton, strip.right, "");
+		return buttons;
+	}
+
+	const HDC dc = GetDC(m_Window);
+	const HGDIOBJ old = SelectObject(dc, m_Font);
+	const auto width = [&](const std::string& text)
+	{
+		SIZE size = { 0, 0 };
+		GetTextExtentPoint32A(dc, text.c_str(), static_cast<int>(text.size()), &size);
+		return std::min<int>(kWidestButton, size.cx + 14);
+	};
+	const std::string goTo = "Go to...";
+	LONG left = strip.left + width(goTo);
+	add(kButtonGoTo, strip.left, left, goTo);
+	const std::vector<Bookmark> bookmarks = ShownBookmarks();
+	std::vector<int> widths;
+	for (const Bookmark& bookmark : bookmarks)
+		widths.push_back(width(bookmark.name) + 2);
+	SelectObject(dc, old);
+	ReleaseDC(m_Window, dc);
+
+	const LONG end = strip.right - kButton;		// the last one is to add another
+	const RowSpan span = widths.empty() ? RowSpan() : FitRow(widths, end - left, kButton, m_FirstButton);
+	const LONG last = span.count < widths.size() ? end - kButton : end;
+	for (std::size_t i = span.first; i < span.first + span.count; left += widths[i], ++i)
+		add(static_cast<int>(i), left + 2, std::min(last, left + widths[i]), bookmarks[i].name);
+	if (span.count < widths.size())
+		add(kButtonMore, last, end, "");
+	add(kButtonAdd, end, strip.right, "");
+	return buttons;
 }
 
 RECT MiniWindow::ButtonRect(Part part) const
@@ -333,6 +452,16 @@ MiniWindow::Hit MiniWindow::HitTest(POINT point) const
 			return hit;
 		}
 	}
+	const RECT strip = StripRect();
+	if (HasStrip() && PtInRect(&strip, point))
+	{
+		hit.part = Part::Strip;
+		hit.button = kButtonNone;
+		for (const StripButton& button : Strip())
+			if (PtInRect(&button.box, point))
+				hit.button = button.id;
+		return hit;
+	}
 	hit.part = point.y < kEdge + kBar ? Part::Bar : Part::Body;
 	return hit;
 }
@@ -372,6 +501,8 @@ void MiniWindow::Paint(HDC target)
 	if (!m_Collapsed)
 	{
 		const RECT body = BodyRect();
+		if (HasStrip())
+			PaintStrip(dc);
 		if (m_Page == Page::Map)
 		{
 			m_Map.Resize(body.right - body.left, body.bottom - body.top);
@@ -435,6 +566,73 @@ void MiniWindow::PaintFrame(HDC dc, const RECT& client)
 	RestoreDC(dc, saved);
 }
 
+void MiniWindow::PaintStrip(HDC dc)
+{
+	const int saved = SaveDC(dc);
+	const RECT strip = StripRect();
+	FillBox(dc, strip, kThemeBar);
+	SelectObject(dc, m_Font);
+	SetBkMode(dc, TRANSPARENT);
+	SelectObject(dc, GetStockObject(DC_PEN));
+
+	const std::vector<Bookmark> bookmarks = ShownBookmarks();
+	for (const StripButton& button : Strip())
+	{
+		const bool hover = m_Hover.part == Part::Strip && m_Hover.button == button.id;
+		const bool here = button.id >= 0 && m_Map.IsAt(bookmarks[button.id].area);
+		const COLORREF color = button.id == kButtonGoTo || here ? kThemeAccent : kThemeText;
+		RECT box = button.box;
+		if (hover)
+			FillBox(dc, box, kThemeButton);
+		else if (button.id >= 0)
+			FillBox(dc, box, kThemeHover);
+		if (here)
+			FillBox(dc, { box.left, box.bottom - 2, box.right, box.bottom }, kThemeAccent);
+
+		const int x = (box.left + box.right) / 2;
+		const int y = (box.top + box.bottom) / 2;
+		SetDCPenColor(dc, color);
+		switch (button.id)
+		{
+		case kButtonAdd:
+			Stroke(dc, x - 4, y, x + 5, y);
+			Stroke(dc, x, y - 4, x, y + 5);
+			break;
+		case kButtonMore:
+			for (int at = x - 4; at <= x + 1; at += 5)
+			{
+				Stroke(dc, at, y - 3, at + 3, y);
+				Stroke(dc, at + 3, y, at - 1, y + 4);
+			}
+			break;
+		case kButtonAccept:
+			Stroke(dc, x - 4, y, x - 1, y + 3);
+			Stroke(dc, x - 1, y + 3, x + 5, y - 4);
+			break;
+		case kButtonCancel:
+			Stroke(dc, x - 4, y - 4, x + 5, y + 5);
+			Stroke(dc, x - 4, y + 4, x + 5, y - 5);
+			break;
+		default:
+			InflateRect(&box, -4, 0);
+			SetTextColor(dc, color);
+			DrawTextA(dc, button.text.c_str(), static_cast<int>(button.text.size()), &box,
+				DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+		}
+	}
+
+	if (m_Typing != Typing::None)
+	{
+		const RECT field = FieldRect();
+		RECT label = { strip.left + 4, strip.top, field.left, strip.bottom };
+		SetTextColor(dc, kThemeDim);
+		DrawTextA(dc, m_Typing == Typing::Place ? "Go to" : "Name", -1, &label, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+		FillBox(dc, field, m_Field.HasFocus() ? kThemeAccent : kThemeFrame);
+		FillBox(dc, { field.left + 1, field.top + 1, field.right - 1, field.bottom - 1 }, kThemePage);
+	}
+	RestoreDC(dc, saved);
+}
+
 // ---- mouse -----------------------------------------------------------------------------
 
 void MiniWindow::Press(POINT point, bool left)
@@ -474,9 +672,14 @@ void MiniWindow::Move(POINT point)
 	if (GetCapture() != m_Window)
 	{
 		const Hit hit = HitTest(point);
-		const bool changed = hit.part != m_Hover.part;
+		const bool changed = hit.part != m_Hover.part || hit.button != m_Hover.button;
 		m_Hover = hit;
-		const bool list = m_Page != Page::Map && !m_Collapsed && m_Picker.Hover(point.x, point.y);
+
+		// Windows also sends this when something changes under a mouse at rest. That must not
+		// take the highlight away from what was typed.
+		const bool moved = point.x != m_Mouse.x || point.y != m_Mouse.y;
+		m_Mouse = point;
+		const bool list = moved && m_Page != Page::Map && !m_Collapsed && m_Picker.Hover(point.x, point.y);
 		if (changed || list)
 			Redraw();
 		TRACKMOUSEEVENT track = { sizeof(track), TME_LEAVE, m_Window, 0 };
@@ -547,17 +750,25 @@ void MiniWindow::Release(POINT point, bool left)
 		return;
 	const bool click = !m_Dragged;
 	const Part pressed = m_DragHit.part;
+	const int button = m_DragHit.button;
 	EndDrag();
 	ReleaseCapture();
 	if (!click)
 		return;
 
 	const Hit hit = HitTest(point);
-	if (hit.part != pressed)
+	if (hit.part != pressed || hit.button != button)
 		return;
+	if (!left && hit.part == Part::Strip && button >= 0)
+	{
+		const std::vector<Bookmark> bookmarks = ShownBookmarks();
+		if (button < static_cast<int>(bookmarks.size()))
+			ShowBookmarkMenu(bookmarks, button, point);
+		return;
+	}
 	if (!left)
 	{
-		if (hit.part == Part::Bar || hit.part == Part::Body)
+		if (hit.part == Part::Bar || hit.part == Part::Body || hit.part == Part::Strip)
 			ShowMenu(point);
 		return;
 	}
@@ -571,6 +782,9 @@ void MiniWindow::Release(POINT point, bool left)
 		break;
 	case Part::Close:
 		Hide();
+		break;
+	case Part::Strip:
+		PressButton(button, point);
 		break;
 	case Part::Body:
 	{
@@ -587,7 +801,22 @@ void MiniWindow::Release(POINT point, bool left)
 void MiniWindow::Wheel(POINT point, int delta, bool turn)
 {
 	ScreenToClient(m_Window, &point);
-	if (m_Collapsed || HitTest(point).part != Part::Body)
+	const Part part = HitTest(point).part;
+	if (part == Part::Strip && m_Typing == Typing::None)
+	{
+		// Other bookmarks, when there are more than fit.
+		for (const StripButton& button : Strip())
+		{
+			if (button.id < 0)
+				continue;
+			m_FirstButton = static_cast<std::size_t>(std::max(0, button.id + (delta > 0 ? -1 : 1)));
+			m_Hover = HitTest(point);
+			Redraw();
+			break;
+		}
+		return;
+	}
+	if (m_Collapsed || part != Part::Body)
 		return;
 	if (m_Page == Page::Map && !turn)
 	{
@@ -613,12 +842,272 @@ void MiniWindow::Wheel(POINT point, int delta, bool turn)
 	}
 }
 
+void MiniWindow::PressButton(int button, POINT point)
+{
+	const std::vector<Bookmark> bookmarks = ShownBookmarks();
+	switch (button)
+	{
+	case kButtonNone:
+		break;
+	case kButtonGoTo:
+		ShowPlaces();
+		break;
+	case kButtonAdd:
+	{
+		const std::string name = NameOfPoint(*m_Map.GetScene()->sector, m_Map.Middle());
+		OpenField(Typing::NewName, name.empty() ? "Bookmark" : name);
+		break;
+	}
+	case kButtonMore:
+	{
+		const int command = Track(m_Window, BookmarksMenu(bookmarks), point);
+		if (command >= kMenuBookmarks)
+		{
+			// Brings its button into the strip as well.
+			m_FirstButton = static_cast<std::size_t>(command - kMenuBookmarks);
+			Open(bookmarks[m_FirstButton]);
+		}
+		break;
+	}
+	case kButtonAccept:
+		SaveName();
+		break;
+	case kButtonCancel:
+		CloseField();
+		break;
+	default:
+		if (button < static_cast<int>(bookmarks.size()))
+			Open(bookmarks[button]);
+	}
+}
+
+// ---- typing ----------------------------------------------------------------------------
+
+bool MiniWindow::HasKeyboard() const
+{
+	return m_Window != NULL && (GetActiveWindow() == m_Window || m_Field.HasFocus());
+}
+
+// Gives the keyboard back to EuroScope, if it is here.
+void MiniWindow::ReturnKeyboard()
+{
+	if (HasKeyboard() && IsWindowEnabled(m_Owner))
+		SetActiveWindow(m_Owner);
+}
+
+void MiniWindow::OpenField(Typing typing, const std::string& text)
+{
+	if (m_Collapsed)
+		SetCollapsed(false);
+	m_Typing = typing;
+	m_Field.SetText(text);
+	m_Field.Place(FieldRect());
+	m_Field.Focus();
+	Redraw();
+}
+
+void MiniWindow::CloseField()
+{
+	if (m_Typing == Typing::None)
+		return;
+	m_Typing = Typing::None;
+	ReturnKeyboard();
+	m_Field.Hide();
+	if (m_Page == Page::Places)
+	{
+		m_Page = Page::Map;
+		RequestTraffic();
+	}
+	Redraw();
+}
+
+void MiniWindow::FieldKey(WPARAM key)
+{
+	if (key == TextField::Escape)
+		CloseField();
+	else if (m_Typing == Typing::Place)
+	{
+		int id = 0;
+		if (key != TextField::Enter)
+		{
+			m_Picker.Step(key == TextField::Up ? -1 : 1);
+			Redraw();
+		}
+		else if (m_Picker.PickHighlighted(id))
+			Pick(id);
+	}
+	else if (key == TextField::Enter)
+		SaveName();
+}
+
+// ---- places and bookmarks --------------------------------------------------------------
+
+void MiniWindow::ShowPlaces()
+{
+	if (m_Map.GetScene() == nullptr)
+		return;
+	m_Page = Page::Places;
+	OpenField(Typing::Place, std::string());
+	ListPlaces();
+}
+
+void MiniWindow::ListPlaces()
+{
+	const std::string text = Trim(m_Field.Text());
+	m_Places = SearchPlaces(*m_Map.GetScene()->sector, text, m_Map.Middle(), kMostPlaces);
+	std::vector<PickerRow> rows;
+	for (std::size_t i = 0; i < m_Places.size(); ++i)
+	{
+		PickerRow row;
+		row.id = static_cast<int>(i);
+		row.text = m_Places[i].ident + (m_Places[i].name.empty() ? "" : "   " + m_Places[i].name);
+		row.note = PlaceNote(m_Places[i]);
+		rows.push_back(row);
+	}
+	m_Picker.Set(text.empty() ? "Airports, nearest first" : "Airports, navaids and fixes",
+		m_Places.empty() ? "Nothing in the sector file is called " + text : text.empty() ? "Type an ICAO code, a name, a navaid or a fix" : "", rows);
+	m_Picker.Step(1);	// Enter takes the first
+	Redraw();
+}
+
+std::vector<Bookmark> MiniWindow::ShownBookmarks() const
+{
+	return m_View.empty() ? std::vector<Bookmark>() : m_Host.GetBookmarks().For(ViewKey(m_View));
+}
+
+void MiniWindow::Open(const Bookmark& bookmark)
+{
+	CloseField();
+	m_Map.Show(bookmark.area);
+	Redraw();
+	Changed();
+}
+
+bool MiniWindow::GoTo(const std::string& name)
+{
+	if (m_Map.GetScene() == nullptr)
+		return name.empty();
+	Bookmark bookmark;
+	ESMiniView::Place place;
+	const bool marked = !name.empty() && m_Host.GetBookmarks().Find(ViewKey(m_View), name, bookmark);
+	if (!name.empty() && !marked && !FindPlace(*m_Map.GetScene()->sector, name, place))
+		return false;
+
+	if (m_Typing == Typing::Place)
+		CloseField();
+	if (name.empty())
+		m_Map.Fit();
+	else if (marked)
+		m_Map.Show(bookmark.area);
+	else
+		m_Map.Center(place.position);
+	Redraw();
+	Changed();
+	return true;
+}
+
+void MiniWindow::Saved(bool saved)
+{
+	if (!saved)
+		m_Host.Tell("The bookmarks could not be saved in " + m_Host.GetBookmarks().Path());
+	m_Host.BookmarksChanged();
+}
+
+void MiniWindow::SaveName()
+{
+	const std::string name = Trim(m_Field.Text());
+	const Typing typing = m_Typing;
+	CloseField();
+	if (name.empty())
+		return;
+	if (typing == Typing::Rename)
+	{
+		Saved(m_Host.GetBookmarks().Rename(m_Renaming, name));
+		return;
+	}
+	Bookmark bookmark;
+	bookmark.view = ViewKey(m_View);
+	bookmark.name = name;
+	bookmark.area = m_Map.Area();
+	m_FirstButton = ShownBookmarks().size();	// the new one is the last
+	Saved(m_Host.GetBookmarks().Add(bookmark));
+}
+
+void MiniWindow::ShowBookmarkMenu(const std::vector<Bookmark>& shown, std::size_t index, POINT point)
+{
+	enum { kGo = 1, kRename, kReplace, kEverywhere, kLeft, kRight, kDelete };
+	const Bookmark& bookmark = shown[index];
+	const std::string view = ViewKey(m_View);
+	const HMENU menu = CreatePopupMenu();
+	AppendMenuA(menu, MF_STRING, kGo, MenuText("Go to " + bookmark.name).c_str());
+	AppendMenuA(menu, MF_SEPARATOR, 0, NULL);
+	AppendMenuA(menu, MF_STRING, kRename, "Rename...");
+	AppendMenuA(menu, MF_STRING | (m_Map.IsAt(bookmark.area) ? MF_GRAYED : 0), kReplace, "Change to what is shown now");
+	AppendMenuA(menu, MF_STRING | (bookmark.view.empty() ? MF_CHECKED : 0), kEverywhere, "Show in every view");
+	AppendMenuA(menu, MF_STRING | (index == 0 ? MF_GRAYED : 0), kLeft, "Move left");
+	AppendMenuA(menu, MF_STRING | (index + 1 == shown.size() ? MF_GRAYED : 0), kRight, "Move right");
+	AppendMenuA(menu, MF_SEPARATOR, 0, NULL);
+	AppendMenuA(menu, MF_STRING, kDelete, "Delete");
+
+	Bookmarks& bookmarks = m_Host.GetBookmarks();
+	switch (Track(m_Window, menu, point))
+	{
+	case kGo:
+		Open(bookmark);
+		break;
+	case kRename:
+		m_Renaming = bookmark;
+		OpenField(Typing::Rename, bookmark.name);
+		break;
+	case kReplace:
+		Saved(bookmarks.Replace(bookmark, m_Map.Area()));
+		break;
+	case kEverywhere:
+		Saved(bookmarks.SetEverywhere(bookmark, view, !bookmark.view.empty()));
+		break;
+	case kLeft:
+		Saved(bookmarks.Move(bookmark, view, -1));
+		break;
+	case kRight:
+		Saved(bookmarks.Move(bookmark, view, 1));
+		break;
+	case kDelete:
+		Saved(bookmarks.Remove(bookmark));
+		break;
+	default:
+		break;
+	}
+}
+
+HMENU MiniWindow::BookmarksMenu(const std::vector<Bookmark>& bookmarks) const
+{
+	const HMENU menu = CreatePopupMenu();
+	for (std::size_t i = 0; i < bookmarks.size(); ++i)
+		AppendMenuA(menu, MF_STRING | (m_Map.IsAt(bookmarks[i].area) ? MF_CHECKED : 0), kMenuBookmarks + i, MenuText(bookmarks[i].name).c_str());
+	return menu;
+}
+
+// ---- the menu --------------------------------------------------------------------------
+
 void MiniWindow::ShowMenu(POINT point)
 {
 	const bool map = m_Page == Page::Map;
 	const bool several = m_Host.Windows().size() > 1;
 	const std::vector<std::string> families = m_Map.TagChoices();
+	const std::vector<Bookmark> bookmarks = ShownBookmarks();
 	const HMENU menu = CreatePopupMenu();	// takes the menus put into it along when it goes
+	AppendMenuA(menu, MF_STRING | (map ? 0 : MF_GRAYED), kMenuGoTo, "Go to...");
+	if (map)
+	{
+		const HMENU places = BookmarksMenu(bookmarks);
+		if (!bookmarks.empty())
+			AppendMenuA(places, MF_SEPARATOR, 0, NULL);
+		AppendMenuA(places, MF_STRING, kMenuBookmark, "Bookmark what is shown now...");
+		AppendMenuA(places, MF_STRING | (m_Buttons ? MF_CHECKED : 0), kMenuButtons, "Show the buttons");
+		AppendMenuA(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(places), "Bookmarks");
+	}
+	else
+		AppendMenuA(menu, MF_STRING | MF_GRAYED, 0, "Bookmarks");
 	AppendMenuA(menu, MF_STRING | (map ? 0 : MF_GRAYED), kMenuFit, "Reset pan and zoom");
 	if (map)
 		AppendMenuA(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(RotationMenu()), "Rotate");
@@ -646,9 +1135,7 @@ void MiniWindow::ShowMenu(POINT point)
 	AppendMenuA(menu, MF_STRING, kMenuCollapse, m_Collapsed ? "Expand" : "Collapse");
 	AppendMenuA(menu, MF_STRING, kMenuHide, "Hide");
 
-	ClientToScreen(m_Window, &point);
-	const int command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y, 0, m_Window, NULL);
-	DestroyMenu(menu);
+	const int command = Track(m_Window, menu, point);
 
 	switch (command)
 	{
@@ -658,6 +1145,15 @@ void MiniWindow::ShowMenu(POINT point)
 	case kMenuPick:
 		OpenPicker();
 		return;
+	case kMenuGoTo:
+		ShowPlaces();
+		return;
+	case kMenuBookmark:
+		PressButton(kButtonAdd, point);
+		return;
+	case kMenuButtons:
+		m_Buttons = !m_Buttons;
+		break;
 	case kMenuAircraft:
 		m_Map.aircraft = !m_Map.aircraft;
 		RequestTraffic();
@@ -684,7 +1180,9 @@ void MiniWindow::ShowMenu(POINT point)
 		ChooseTags(std::string());
 		return;
 	default:
-		if (command >= kMenuFamily)
+		if (command >= kMenuBookmarks)
+			Open(bookmarks[command - kMenuBookmarks]);
+		else if (command >= kMenuFamily)
 			ChooseTags(families[command - kMenuFamily]);
 		else if (command >= kMenuRotation)
 			Rotate(command - kMenuRotation);
@@ -820,6 +1318,7 @@ void MiniWindow::Open(const MapPosition& position)
 // user thinks better of it.
 void MiniWindow::OpenPicker()
 {
+	CloseField();
 	const bool picking = m_Page == Page::Profiles || m_Page == Page::Views;
 	if (m_Collapsed)
 	{
@@ -841,6 +1340,7 @@ void MiniWindow::OpenPicker()
 
 void MiniWindow::ShowProfiles()
 {
+	CloseField();
 	m_Page = Page::Profiles;
 	const std::string active = m_Host.ActiveProfile();
 	const std::string folder = !m_Folder.empty() ? m_Folder : DirectoryOf(active);
@@ -869,6 +1369,7 @@ void MiniWindow::ShowProfiles()
 
 void MiniWindow::ShowViews(const std::string& profile)
 {
+	CloseField();
 	m_Page = Page::Views;
 	m_Browsing = profile;
 	Profile contents;
@@ -938,6 +1439,14 @@ void MiniWindow::Pick(int id)
 		ShowProfiles();
 	else if (id == kRowViews)
 		ShowViews(m_Profile);
+	else if (m_Page == Page::Places && id < static_cast<int>(m_Places.size()))
+	{
+		const GeoPoint position = m_Places[id].position;
+		CloseField();
+		m_Map.Center(position);
+		Redraw();
+		Changed();
+	}
 	else if (m_Page == Page::Profiles && id < static_cast<int>(m_Profiles.size()))
 		ShowViews(std::string(m_Profiles[id]));
 	else if (m_Page == Page::Views && id < static_cast<int>(m_Views.size()))
@@ -950,6 +1459,8 @@ void MiniWindow::Pick(int id)
 
 void MiniWindow::LoadView(const std::string& view, const MapPosition& position)
 {
+	CloseField();
+	m_FirstButton = 0;
 	m_View = view;
 	m_Position = position;
 	m_Page = Page::Loading;
@@ -978,17 +1489,18 @@ void MiniWindow::Loaded()
 		return;
 	}
 
+	// The user may have gone back to the picker in the meantime.
+	if (m_Page == Page::Loading)
+		m_Page = Page::Map;
+
 	// The map must know its size before a saved position can be applied to it.
 	RECT body = BodyRect();
 	if (m_Collapsed)
-		body.bottom = body.top + (m_Place.bottom - m_Place.top) - kBar - 2 * kEdge;
+		body.bottom = body.top + (m_Place.bottom - m_Place.top) - kBar - 2 * kEdge - (m_Buttons ? kStrip : 0);
 	m_Map.Resize(body.right - body.left, body.bottom - body.top);
 	const std::string note = scene->note;
 	m_Map.SetScene(std::move(scene), m_Position);
 
-	// The user may have gone back to the picker in the meantime.
-	if (m_Page == Page::Loading)
-		m_Page = Page::Map;
 	if (!note.empty() && note != m_LastNote)
 		m_Host.Tell(StemOf(m_View) + ": " + note);
 	m_LastNote = note;
@@ -1076,7 +1588,40 @@ LRESULT MiniWindow::Handle(UINT message, WPARAM wParam, LPARAM lParam)
 	case WM_ERASEBKGND:
 		return 1;
 	case WM_SIZE:
+		if (m_Typing != Typing::None)
+			m_Field.Place(FieldRect());
 		Redraw();
+		return 0;
+
+	case WM_CTLCOLOREDIT:
+		SetTextColor(reinterpret_cast<HDC>(wParam), kThemeText);
+		SetBkColor(reinterpret_cast<HDC>(wParam), kThemePage);
+		SetDCBrushColor(reinterpret_cast<HDC>(wParam), kThemePage);
+		return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));
+	case WM_COMMAND:
+		if (HIWORD(wParam) == EN_CHANGE && m_Page == Page::Places)
+			ListPlaces();
+		else if (HIWORD(wParam) == EN_SETFOCUS || HIWORD(wParam) == EN_KILLFOCUS)
+			Redraw();
+		return 0;
+	case TextField::kMessageField:
+		FieldKey(wParam);
+		return 0;
+	case WM_ACTIVATE:
+	case WM_SETFOCUS:
+		// By default Windows moves the keyboard to this window, which has no use for it. It
+		// belongs in the field while there is one, and otherwise to EuroScope.
+		if (message == WM_SETFOCUS || LOWORD(wParam) != WA_INACTIVE)
+			PostMessageA(m_Window, kMessageKeyboard, 0, 0);
+		return 0;
+	case kMessageKeyboard:
+		if (HasKeyboard() && !m_Field.HasFocus())
+		{
+			if (m_Typing != Typing::None)
+				m_Field.Focus();
+			else
+				ReturnKeyboard();
+		}
 		return 0;
 
 	case WM_MOUSEACTIVATE:
@@ -1091,7 +1636,7 @@ LRESULT MiniWindow::Handle(UINT message, WPARAM wParam, LPARAM lParam)
 	}
 	case WM_SETCURSOR:
 	{
-		if (LOWORD(lParam) != HTCLIENT)
+		if (LOWORD(lParam) != HTCLIENT || reinterpret_cast<HWND>(wParam) != m_Window)
 			break;
 		POINT cursor;
 		GetCursorPos(&cursor);

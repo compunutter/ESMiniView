@@ -70,6 +70,7 @@ CESMiniViewPlugin::CESMiniViewPlugin()
 		"George Complin",
 		"Copyright (C) 2026 George Complin")
 	, m_ActiveProfile(FindActiveProfile())
+	, m_Bookmarks(PluginFiles("ESMiniView-bookmarks.txt"))
 {
 }
 
@@ -163,6 +164,10 @@ void CESMiniViewPlugin::OnTimer(int Counter)
 		CreateWindows();
 	TellUpdate();
 
+	// Another EuroScope or a text editor may have changed them.
+	if (m_Bookmarks.Refresh())
+		BookmarksChanged();
+
 	// Position updates drive the picture. This catches what they do not announce, such as
 	// aircraft that have gone and changes to a flight plan.
 	RequestTraffic();
@@ -225,7 +230,7 @@ bool CESMiniViewPlugin::OnCompileCommand(const char* sCommandLine)
 	if (m_Windows.empty())
 		Tell("EuroScope's main window was not found");
 	else if (command.action == WindowCommand::Action::Unknown)
-		Tell("Usage: .miniview, or with on, off, reset, reload, rotate 90, tags AC, new, list, update. For one window .miniview 2, or with any of these but the last three, or name Tower, remove");
+		Tell("Usage: .miniview, or with on, off, reset, reload, center EGKB, rotate 90, tags AC, new, list, update. For one window .miniview 2, or with any of these but the last three, or name Tower, remove");
 	else if (command.number == 0)
 		Run(command);
 	else
@@ -274,6 +279,14 @@ void CESMiniViewPlugin::Run(const WindowCommand& command)
 		for (const auto& window : m_Windows)
 			Run(command, *window);
 		break;
+	case WindowCommand::Action::Center:
+	{
+		const auto moved = std::count_if(m_Windows.begin(), m_Windows.end(),
+			[&](const std::unique_ptr<MiniWindow>& window) { return window->GoTo(command.text); });
+		if (moved == 0)
+			Tell("No mini window has a bookmark, airport, navaid or fix called " + command.text);
+		break;
+	}
 	case WindowCommand::Action::New:
 		NewWindow(*m_Windows.back());
 		break;
@@ -319,6 +332,10 @@ void CESMiniViewPlugin::Run(const WindowCommand& command, MiniWindow& window)
 		break;
 	case WindowCommand::Action::Tags:
 		window.ChooseTags(command.text);
+		break;
+	case WindowCommand::Action::Center:
+		if (!window.GoTo(command.text))
+			Tell("Mini window " + std::to_string(window.Number()) + " has no bookmark, airport, navaid or fix called " + command.text);
 		break;
 	case WindowCommand::Action::Name:
 		window.Rename(command.text);
@@ -411,8 +428,8 @@ void CESMiniViewPlugin::SaveSettings(int number, const WindowSettings& settings)
 	const RECT& place = settings.place;
 	snprintf(buffer, sizeof(buffer), "%ld,%ld,%ld,%ld", place.left, place.top, place.right - place.left, place.bottom - place.top);
 	SaveValue(Variable(number, "Place"), window + " position and size", buffer);
-	snprintf(buffer, sizeof(buffer), "%d,%d,%d,%d", settings.shown, settings.collapsed, settings.aircraft, settings.tags);
-	SaveValue(Variable(number, "Show"), window + " shown, collapsed, aircraft, tags", buffer);
+	snprintf(buffer, sizeof(buffer), "%d,%d,%d,%d,%d", settings.shown, settings.collapsed, settings.aircraft, settings.tags, settings.buttons);
+	SaveValue(Variable(number, "Show"), window + " shown, collapsed, aircraft, tags, buttons", buffer);
 
 	if (settings.position.fitted)
 		snprintf(buffer, sizeof(buffer), "fit");
@@ -456,16 +473,19 @@ std::vector<int> CESMiniViewPlugin::LoadNumbers()
 WindowSettings CESMiniViewPlugin::LoadSettings(int number)
 {
 	WindowSettings settings;
-	int v[4];
+	int v[5];
 	if (sscanf_s(LoadValue(Variable(number, "Place")).c_str(), "%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3]) == 4 && v[2] > 0 && v[3] > 0)
 		settings.place = { v[0], v[1], v[0] + v[2], v[1] + v[3] };
-	if (sscanf_s(LoadValue(Variable(number, "Show")).c_str(), "%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3]) == 4)
+	const int read = sscanf_s(LoadValue(Variable(number, "Show")).c_str(), "%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3], &v[4]);
+	if (read >= 4)
 	{
 		settings.shown = v[0] != 0;
 		settings.collapsed = v[1] != 0;
 		settings.aircraft = v[2] != 0;
 		settings.tags = v[3] != 0;
 	}
+	if (read == 5)	// new in version 1.5
+		settings.buttons = v[4] != 0;
 	MapPosition position;
 	if (sscanf_s(LoadValue(Variable(number, "Map")).c_str(), "%lf,%lf,%lf", &position.center.lat, &position.center.lon, &position.scale) == 3
 		&& position.scale > 0.0)

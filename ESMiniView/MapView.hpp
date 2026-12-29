@@ -22,6 +22,16 @@ struct MapPosition
 	double scale = 0.0;		// pixels per nautical mile
 };
 
+// A place and how much around it to show, for windows of any size.
+struct MapArea
+{
+	GeoPoint center;
+	double width = 0.0;		// nautical miles, as the sector file counts them
+	double height = 0.0;
+	bool turned = false;	// otherwise it has the rotation of the view
+	double rotation = 0.0;
+};
+
 // A scene with a position and the current traffic. The map is kept in a bitmap, so that new
 // aircraft positions cost no more than a copy and the aircraft themselves.
 class MapView
@@ -46,6 +56,13 @@ public:
 	double Rotation() const { return m_Rotation; }
 	MapPosition Position() const;
 
+	// Places. Centring keeps the zoom and the rotation, showing an area sets them.
+	GeoPoint Middle() const;
+	void Center(const GeoPoint& point);
+	MapArea Area() const;			// what the window shows now
+	void Show(const MapArea& area);
+	bool IsAt(const MapArea& area) const;	// whether showing it would change nothing
+
 	// Draws at the given corner of the device context.
 	void Draw(HDC dc, int left, int top);
 
@@ -61,8 +78,10 @@ public:
 	std::string GroundLabelsOfView() const;	// empty when the profile has none
 	std::string TagsInUse() const;		// the choice, unless this profile does not have it
 	TrafficNeeds Needs() const;
+	std::string GroundAirport() const;	// what ground labels take as home, empty when the view names none
 
 private:
+	Projection For(const MapArea& area) const;
 	const GroundProfile* Ground(const std::string& name) const;
 	void Release();
 	void SetRotation(double degrees);

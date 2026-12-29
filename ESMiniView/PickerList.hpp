@@ -34,8 +34,12 @@ public:
 	bool Leave();
 	bool Scroll(int rows);
 
+	// For the keyboard: moves the highlight and keeps it in sight.
+	void Step(int rows);
+
 	// The id of the enabled row at a position.
 	bool Pick(int x, int y, int& id) const;
+	bool PickHighlighted(int& id) const;	// or of the first row
 
 private:
 	int RowAt(int x, int y) const;

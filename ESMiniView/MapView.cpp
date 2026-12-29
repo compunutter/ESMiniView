@@ -1,5 +1,7 @@
 #include "MapView.hpp"
 
+#include "Places.hpp"
+
 #include <algorithm>
 #include <cmath>
 
@@ -183,10 +185,80 @@ MapPosition MapView::Position() const
 	if (m_Scene == nullptr || m_Fitted)
 		return position;
 	position.fitted = false;
-	position.center.lat = m_Projection.center.y / m_Scene->sector->nmPerLat;
-	position.center.lon = m_Projection.center.x / m_Scene->sector->nmPerLon;
+	position.center = Middle();
 	position.scale = m_Projection.scale;
 	return position;
+}
+
+GeoPoint MapView::Middle() const
+{
+	GeoPoint middle;
+	if (m_Scene != nullptr)
+	{
+		middle.lat = m_Projection.center.y / m_Scene->sector->nmPerLat;
+		middle.lon = m_Projection.center.x / m_Scene->sector->nmPerLon;
+	}
+	return middle;
+}
+
+void MapView::Center(const GeoPoint& point)
+{
+	if (m_Scene == nullptr)
+		return;
+	m_Projection.center = m_Scene->ToWorld(point);
+	m_Fitted = false;
+	m_Stale = true;
+}
+
+MapArea MapView::Area() const
+{
+	MapArea area;
+	area.center = Middle();
+	area.width = std::max(1, m_Projection.width - 1) / m_Projection.scale;
+	area.height = std::max(1, m_Projection.height - 1) / m_Projection.scale;
+	area.turned = m_Turned;
+	area.rotation = m_Turned ? m_Rotation : 0.0;
+	return area;
+}
+
+// All of the area fits, as with the one saved in a view.
+Projection MapView::For(const MapArea& area) const
+{
+	Projection projection = m_Projection;
+	const WorldPoint center = m_Scene->ToWorld(area.center);
+	projection.Fit({ center.x - area.width / 2.0, center.y - area.height / 2.0 }, { center.x + area.width / 2.0, center.y + area.height / 2.0 });
+	projection.scale = std::max(kSmallestScale, std::min(kLargestScale, projection.scale));
+	return projection;
+}
+
+void MapView::Show(const MapArea& area)
+{
+	if (m_Scene == nullptr)
+		return;
+	m_Projection = For(area);
+	m_Turned = area.turned;
+	SetRotation(area.turned ? area.rotation : m_Scene->asr.rotation);
+	m_Fitted = false;
+	m_Stale = true;
+}
+
+bool MapView::IsAt(const MapArea& area) const
+{
+	if (m_Scene == nullptr)
+		return false;
+	const Projection there = For(area);
+	const double turn = WholeTurn((area.turned ? area.rotation : m_Scene->asr.rotation) - m_Rotation + 180.0) - 180.0;
+	return std::fabs(there.center.x - m_Projection.center.x) * m_Projection.scale < 1.5
+		&& std::fabs(there.center.y - m_Projection.center.y) * m_Projection.scale < 1.5
+		&& std::fabs(there.scale / m_Projection.scale - 1.0) < 0.005 && std::fabs(turn) < 0.05;
+}
+
+std::string MapView::GroundAirport() const
+{
+	if (m_Scene == nullptr || m_Scene->groundOptions.airport.empty())
+		return std::string();
+	return AirportInView(*m_Scene->sector, m_Scene->groundOptions.airport, Middle(),
+		std::min(m_Projection.width, m_Projection.height) / 2.0 / m_Projection.scale);
 }
 
 void MapView::Draw(HDC dc, int left, int top)
@@ -222,7 +294,11 @@ void MapView::Draw(HDC dc, int left, int top)
 	IntersectClipRect(dc, left, top, left + width, top + height);
 	const std::string inUse = TagsInUse();
 	if (const GroundProfile* ground = Ground(inUse))
-		m_GroundRenderer.Draw(dc, left, top, *m_Scene, m_Projection, *m_Traffic, *ground, tags);
+	{
+		GroundOptions options = m_Scene->groundOptions;
+		options.airport = GroundAirport();
+		m_GroundRenderer.Draw(dc, left, top, *m_Scene, m_Projection, *m_Traffic, *ground, options, tags);
+	}
 	else
 	{
 		OffsetViewportOrgEx(dc, left, top, NULL);

@@ -135,7 +135,7 @@ int main(int count, char** arguments)
 				const GroundProfile& ground = *scene->ground.Find(scene->ground.Names().front());
 				start = std::chrono::steady_clock::now();
 				for (int i = 0; i < 10; ++i)
-					groundRenderer.Draw(dc, 0, 0, *scene, projection, crowd, ground, true);
+					groundRenderer.Draw(dc, 0, 0, *scene, projection, crowd, ground, scene->groundOptions, true);
 				GdiFlush();
 				printf("   ground labels: %.1f ms for 150 aircraft on %s\n", Since(start) / 10.0, scene->name.c_str());
 			}

@@ -45,6 +45,21 @@ bool ReadWholeFile(const std::string& path, std::string& text)
 	return ok;
 }
 
+bool WriteWholeFile(const std::string& path, const std::string& text)
+{
+	const std::string draft = path + "." + std::to_string(GetCurrentProcessId()) + ".tmp";
+	const HANDLE file = CreateFileA(draft.c_str(), GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+	if (file == INVALID_HANDLE_VALUE)
+		return false;
+	DWORD written = 0;
+	const bool ok = WriteFile(file, text.data(), static_cast<DWORD>(text.size()), &written, NULL) && written == text.size();
+	CloseHandle(file);
+	if (ok && MoveFileExA(draft.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING))
+		return true;
+	DeleteFileA(draft.c_str());
+	return false;
+}
+
 unsigned long long FileStamp(const std::string& path)
 {
 	WIN32_FILE_ATTRIBUTE_DATA info;
@@ -107,6 +122,23 @@ std::string EuroScopeDataDirectory()
 	if (SHGetFolderPathA(NULL, CSIDL_APPDATA, NULL, SHGFP_TYPE_CURRENT, folder) != S_OK)
 		return std::string();
 	return std::string(folder) + "\\EuroScope";
+}
+
+std::vector<std::string> PluginFiles(const std::string& name)
+{
+	std::vector<std::string> files;
+	HMODULE module = NULL;
+	char path[2048] = "";
+	if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+		reinterpret_cast<LPCSTR>(&PluginFiles), &module))
+	{
+		const DWORD length = GetModuleFileNameA(module, path, sizeof(path));
+		if (length > 0 && length < sizeof(path))
+			files.push_back(DirectoryOf(path) + "\\" + name);
+	}
+	if (!EuroScopeDataDirectory().empty())
+		files.push_back(EuroScopeDataDirectory() + "\\" + name);
+	return files;
 }
 
 std::string ResolveReference(const std::string& profileDirectory, const std::string& reference)

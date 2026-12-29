@@ -41,4 +41,31 @@ inline RECT FreePlace(const RECT& wanted, const std::vector<RECT>& taken, const 
 	return place;
 }
 
+struct RowSpan
+{
+	std::size_t first = 0;
+	std::size_t count = 0;
+};
+
+// Which of a row of buttons to show when there may not be room for all: from the wished one
+// on, or earlier when the ones after it leave room. The room kept free is for a button that
+// leads to the others, and is only taken when it is needed. At least one is shown, however
+// little of it fits.
+inline RowSpan FitRow(const std::vector<int>& widths, int room, int kept, std::size_t wished)
+{
+	const auto fitting = [&](std::size_t from, int space)
+	{
+		std::size_t to = from;
+		for (; to < widths.size() && widths[to] <= space; ++to)
+			space -= widths[to];
+		return to - from;
+	};
+	if (fitting(0, room) == widths.size())
+		return { 0, widths.size() };
+	std::size_t first = std::min(wished, widths.size() - 1);
+	while (first > 0 && first - 1 + fitting(first - 1, room - kept) == widths.size())
+		--first;
+	return { first, std::max<std::size_t>(1, fitting(first, room - kept)) };
+}
+
 } // namespace ESMiniView

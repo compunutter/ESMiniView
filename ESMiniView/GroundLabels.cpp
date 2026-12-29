@@ -267,18 +267,6 @@ GroundOptions GroundOptions::Of(const AsrFile& asr)
 
 // ---- the rules -------------------------------------------------------------------------
 
-namespace
-{
-
-double Miles(const GeoPoint& a, const GeoPoint& b)
-{
-	const double north = (a.lat - b.lat) * 60.0;
-	const double east = (a.lon - b.lon) * 60.0 * std::cos(a.lat * kRadians);
-	return std::sqrt(north * north + east * east);
-}
-
-} // namespace
-
 GroundLabels::GroundLabels(const GroundProfile& profile, const GroundOptions& options, const SectorData& sector,
 	const std::vector<std::string>& activeRunways, int transitionAltitude)
 	: m_Profile(profile)

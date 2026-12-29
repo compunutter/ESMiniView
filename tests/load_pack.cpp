@@ -2,7 +2,9 @@
 //
 //   load_pack <folder>
 
+#include "../ESMiniView/MapView.hpp"
 #include "../ESMiniView/Paths.hpp"
+#include "../ESMiniView/Places.hpp"
 #include "../ESMiniView/Renderer.hpp"
 
 #include <algorithm>
@@ -14,6 +16,36 @@
 #include <vector>
 
 using namespace ESMiniView;
+
+// Ground labels have to be those of the airport the map is at: the one a view names when it
+// is there, and any other after going to it. Returns how many airports get it wrong.
+int WrongAirports(const std::shared_ptr<const Scene>& scene, int width, int height)
+{
+	MapView map;
+	map.Resize(width, height);
+	map.SetScene(scene, MapPosition());
+	const std::string named = scene->groundOptions.airport;
+	int wrong = 0;
+	if (map.GroundAirport() != named)
+	{
+		Place place;
+		wrong = FindPlace(*scene->sector, named, place) && Miles(map.Middle(), place.position) < 10.0 ? 1 : 0;
+		printf("%s names %s but is at %s%s\n", scene->name.c_str(), named.c_str(), map.GroundAirport().c_str(), wrong != 0 ? ", wrongly" : "");
+	}
+	if (map.Area().width > 10.0)
+		return wrong;	// too far out to be about one airport
+	for (const Place& place : SearchPlaces(*scene->sector, "", map.Middle(), 1000))
+	{
+		if (place.name.empty())
+			continue;
+		map.Center(place.position);
+		if (map.GroundAirport() == place.ident)
+			continue;
+		printf("%s at %s has the labels of %s\n", scene->name.c_str(), place.ident.c_str(), map.GroundAirport().c_str());
+		++wrong;
+	}
+	return wrong;
+}
 
 int main(int count, char** arguments)
 {
@@ -30,7 +62,8 @@ int main(int count, char** arguments)
 	SelectObject(dc, CreateCompatibleBitmap(screen, width, height));
 
 	int profiles = 0, views = 0, missing = 0, failed = 0, noted = 0, empty = 0, ground = 0, labelled = 0;
-	double slowestLoad = 0.0, slowestDraw = 0.0;
+	int airports = 0, wrong = 0;
+	double slowestLoad = 0.0, slowestDraw = 0.0, slowestSearch = 0.0;
 	std::string slowLoad, slowDraw;
 	std::set<std::string> done;
 	std::shared_ptr<const SectorData> held;	// as an open window would
@@ -77,6 +110,18 @@ int main(int count, char** arguments)
 				++ground;
 				labelled += scene->ground.Names().empty() ? 0 : 1;
 			}
+			if (!scene->groundOptions.airport.empty())
+			{
+				++airports;
+				wrong += WrongAirports(scene, width, height);
+			}
+			for (const char* text : { "", "e", "egkb", "heathrow" })
+			{
+				const auto before = std::chrono::steady_clock::now();
+				SearchPlaces(*scene->sector, text, scene->sector->center, 300);
+				slowestSearch = std::max(slowestSearch, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before).count());
+			}
+			const auto searched = std::chrono::steady_clock::now();
 			if (scene->lines.empty() && scene->polygons.empty() && scene->symbols.empty() && scene->texts.empty())
 			{
 				printf("%s, %s: nothing to draw\n", FileName(profile.path).c_str(), view.name.c_str());
@@ -92,7 +137,7 @@ int main(int count, char** arguments)
 			GdiFlush();
 			const auto drawn = std::chrono::steady_clock::now();
 			const double load = std::chrono::duration<double, std::milli>(loaded - start).count();
-			const double draw = std::chrono::duration<double, std::milli>(drawn - loaded).count();
+			const double draw = std::chrono::duration<double, std::milli>(drawn - searched).count();
 			if (load > slowestLoad)
 				slowestLoad = load, slowLoad = view.name;
 			if (draw > slowestDraw)
@@ -102,6 +147,8 @@ int main(int count, char** arguments)
 	printf("%d profiles, %d views named, %d of those files missing, %d different ones loaded\n", profiles, views, missing, static_cast<int>(done.size()));
 	printf("%d failed, %d empty, %d with a note\n", failed, empty, noted);
 	printf("%d ground radar views, %d of them with ground labels\n", ground, labelled);
+	printf("%d views name an airport, %d times the labels were for another than the map was at\n", airports, wrong);
 	printf("slowest load %.0f ms (%s), slowest %dx%d drawing %.1f ms (%s)\n", slowestLoad, slowLoad.c_str(), width, height, slowestDraw, slowDraw.c_str());
-	return failed == 0 ? 0 : 1;
+	printf("slowest search for a place %.1f ms\n", slowestSearch);
+	return failed == 0 && wrong == 0 ? 0 : 1;
 }

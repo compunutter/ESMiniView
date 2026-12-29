@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Bookmarks.hpp"
 #include "MiniWindow.hpp"
 #include "Updates.hpp"
 #include "WindowCommands.hpp"
@@ -30,6 +31,8 @@ private:
 	virtual UINT TrafficDelay();
 	virtual void SettingsChanged();
 	virtual void Tell(const std::string& message);
+	virtual ESMiniView::Bookmarks& GetBookmarks() { return m_Bookmarks; }
+	virtual void BookmarksChanged() { RedrawAll(); }
 
 	void CreateWindows();
 	void RedrawAll();
@@ -48,6 +51,7 @@ private:
 
 	std::string m_ActiveProfile;
 	HWND m_Owner = NULL;
+	ESMiniView::Bookmarks m_Bookmarks;
 	double m_RefreshTime = 0.0;		// ms the last traffic refresh took
 	ESMiniView::UpdateCheck m_Update;
 	bool m_Asked = false;			// for a new version, by command

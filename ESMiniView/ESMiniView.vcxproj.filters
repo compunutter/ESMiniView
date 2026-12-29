@@ -18,6 +18,9 @@
     <ClCompile Include="Asr.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="Bookmarks.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="ESMiniView.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -40,6 +43,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="PickerList.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Places.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Plugin.cpp">
@@ -69,6 +75,9 @@
     <ClCompile Include="Tags.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="TextField.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="TrafficSource.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -81,6 +90,9 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Asr.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Bookmarks.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="GroundLabels.hpp">
@@ -105,6 +117,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="PickerList.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Places.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Plugin.hpp">
@@ -135,6 +150,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Tags.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="TextField.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="TextLines.hpp">

@@ -69,28 +69,6 @@ bool Numbers(const std::string& version, int (&numbers)[3])
 		&& sscanf_s(version.c_str(), "%4d.%4d.%4d%c", &numbers[0], &numbers[1], &numbers[2], &more, 1) == 3;
 }
 
-std::string PluginFolder()
-{
-	HMODULE module = NULL;
-	char path[2048] = "";
-	if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, kVersion, &module))
-		return std::string();
-	const DWORD length = GetModuleFileNameA(module, path, sizeof(path));
-	return length == 0 || length >= sizeof(path) ? std::string() : DirectoryOf(path);
-}
-
-bool WriteNote(const std::string& path)
-{
-	const std::string note = "While this file is here, ESMiniView does not look for a new version when EuroScope starts.\r\n";
-	const HANDLE file = CreateFileA(path.c_str(), GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-	if (file == INVALID_HANDLE_VALUE)
-		return false;
-	DWORD written = 0;
-	WriteFile(file, note.data(), static_cast<DWORD>(note.size()), &written, NULL);
-	CloseHandle(file);
-	return true;	// only its being there counts
-}
-
 } // namespace
 
 struct UpdateCheck::Answer
@@ -142,11 +120,7 @@ bool UpdateCheck::IsNewer(const std::string& version, const std::string& than)
 
 std::vector<std::string> NoUpdateFiles()
 {
-	std::vector<std::string> files;
-	for (const std::string& folder : { PluginFolder(), EuroScopeDataDirectory() })
-		if (!folder.empty())
-			files.push_back(folder + "\\ESMiniView-no-update-check.txt");
-	return files;
+	return PluginFiles("ESMiniView-no-update-check.txt");
 }
 
 bool ChecksAtStart(const std::vector<std::string>& files)
@@ -164,7 +138,7 @@ bool SetChecksAtStart(const std::vector<std::string>& files, bool on)
 	else if (ChecksAtStart(files))
 	{
 		for (const std::string& file : files)
-			if (WriteNote(file))
+			if (WriteWholeFile(file, "While this file is here, ESMiniView does not look for a new version when EuroScope starts.\r\n"))
 				break;
 	}
 	return ChecksAtStart(files) == on;

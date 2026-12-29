@@ -308,14 +308,13 @@ LabelPlace PlaceLabel(double x, double y, double width, double height, double le
 }
 
 void GroundRenderer::Draw(HDC dc, int left, int top, const Scene& scene, const Projection& projection,
-	const Traffic& traffic, const GroundProfile& profile, bool labels)
+	const Traffic& traffic, const GroundProfile& profile, const GroundOptions& options, bool labels)
 {
 	if (m_Session == nullptr)
 		m_Session = Session::Get();
 	if (m_Session->token == 0)
 		return;
 
-	const GroundOptions& options = scene.groundOptions;
 	const GroundLabels rules(profile, options, *scene.sector, traffic.activeRunways, scene.symbology.transitionAltitude);
 	Gdiplus::Graphics graphics(dc);
 	graphics.TranslateTransform(static_cast<Gdiplus::REAL>(left), static_cast<Gdiplus::REAL>(top));

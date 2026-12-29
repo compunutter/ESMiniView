@@ -2,6 +2,7 @@
 
 #include "Symbology.hpp"
 
+#include <cmath>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -16,6 +17,15 @@ struct GeoPoint
 	double lat = 0.0;
 	double lon = 0.0;
 };
+
+// Nautical miles over the ground, for points that are not too far apart.
+inline double Miles(const GeoPoint& a, const GeoPoint& b)
+{
+	const double radians = 3.14159265358979323846 / 180.0;
+	const double north = (a.lat - b.lat) * 60.0;
+	const double east = (a.lon - b.lon) * 60.0 * std::cos(a.lat * radians);
+	return std::sqrt(north * north + east * east);
+}
 
 const Color kNoColor = 0xFFFFFFFF;	// use the symbology colour of the category
 
@@ -113,6 +123,7 @@ struct SectorData
 
 	NameMap<NamedPoint> airports, vors, ndbs, fixes;
 	NameMap<Runway> runways;		// "EGLL London Heathrow 09L-27R"
+	std::unordered_map<std::string, std::string> airportNames;	// of those with a runway, by ident
 	NameMap<LineGroup> geo, sids, stars, artcc, artccHigh, artccLow, lowAirways, highAirways;
 
 	std::vector<Polygon> polygons;					// in file order, which is painting order

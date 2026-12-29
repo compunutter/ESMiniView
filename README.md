@@ -26,6 +26,8 @@ Each window can be moved, resized, collapsed, panned and zoomed. It draws any vi
 | Drag the map | Pan |
 | Mouse wheel | Zoom |
 | Shift + mouse wheel | Turn the map, 5 degrees at a time |
+| **Go to...** | Move the map to an [airport, navaid or fix](#going-to-a-place) |
+| **+** | [Bookmark](#bookmarks) what the window shows |
 | Close button | Hide the window. It keeps its view and place |
 | Click anywhere in it | Bring it in front of the other mini windows |
 | Right click | Menu with these and the choices below |
@@ -38,6 +40,32 @@ The menu can also reset pan and zoom, choose another view, and turn aircraft and
 
 ![The right-click menu with the Tags list open](docs/tags-menu.png)
 
+## Going to a place
+
+Many packs have one ground view for all their smaller airports, to be moved to the one you want with `.center`. In a mini window the row under the title bar does that.
+
+**Go to...** opens a field to type in, and lists what it finds: airports by ICAO code or name, and navaids and fixes by name. Without any text it lists the airports, nearest first. Choose with the mouse, or with the arrow keys and Enter. Escape goes back. The map moves there and keeps its zoom and rotation.
+
+![Typing the name of an airport in a shared ground view](docs/go-to.png)
+
+[Ground labels](#ground-labels) follow the map: the stands, arrivals and departures are those of the airport it is at, not of the one the view names.
+
+`.miniview 2 center EGKB` does the same from EuroScope's command line. Without a name it goes back to where the view starts.
+
+### Bookmarks
+
+The **+** button bookmarks the place, zoom and rotation that the window shows, under a name you choose. Each bookmark becomes a button in the row, and a click brings back what was saved. In a window of another size the whole of it is shown. The button of the place you are at is underlined.
+
+![A shared ground view with buttons for a few airports](docs/bookmarks.png)
+
+Right click a button to rename it, change it to what is shown now, move it left or right, or delete it. When there are more than fit, turn the mouse wheel over the row, or use the **»** button for a list of them all.
+
+A bookmark belongs to the view it was made in, so a ground view and a radar view each have their own. **Show in every view** in that menu makes it appear in all of them. All mini windows share the bookmarks.
+
+**Bookmarks** in the right-click menu of the window lists them too, and **Show the buttons** there hides the row for more room.
+
+They are kept in `ESMiniView-bookmarks.txt` next to the DLL, so whoever makes a pack can include some. If the plugin may not write there, or there is such a file in `%APPDATA%\EuroScope` already, it uses that one instead. It is a plain text file that can be edited, also while EuroScope is running.
+
 ## Ground labels
 
 A ground view made for vSMR (display type *SMR radar display*) shows aircraft the way vSMR does: the outline of the aircraft in its real size, where it has been, and a coloured label.
@@ -48,7 +76,7 @@ The settings are vSMR's own, so there is nothing to set up:
 
 - `vSMR_Profiles.json`, from the folder of the vSMR plugin that the EuroScope profile loads, for the label contents, colours, filters, stand areas and runway areas.
 - `aircraft-data.csv` beside it, for the size of each aircraft type.
-- The view, for the airport, the vSMR profile, the font size and which of type, SID and wake category to show.
+- The view, for the vSMR profile, the font size and which of type, SID and wake category to show. The airport is the one the map is at, or the one the view names when there is none.
 
 The vSMR profiles are at the end of the **Tags** menu, so another one can be chosen for a window, or ground labels for an ordinary view, or a tag family for a ground view. `.miniview tags vsmr` goes back to the vSMR profile the view asks for.
 
@@ -72,10 +100,11 @@ Every window has a number, which is in its title bar when there is more than one
 | `.miniview list` | List the windows in the `ESMiniView` chat tab |
 | `.miniview reset` | Show all windows at their first size, staggered from the top left |
 | `.miniview reload` | Read the profiles, views, sector and settings files again |
+| `.miniview center EGKB` | Go to this bookmark, airport, navaid or fix in all windows. Without a name, to where each view starts |
 | `.miniview rotate 90` | Turn all maps to 90 degrees clockwise from north up. Without a number, as each view asks |
 | `.miniview tags NOVA 9000` | Use this tag family in all windows. Without a name, the one each view asks for |
 | `.miniview tags vsmr` | Use vSMR's ground labels in all windows. `.miniview tags vSMR Easy/Observer` picks one of its profiles |
-| `.miniview 2` | Show or hide window 2. `on`, `off`, `reset`, `reload`, `rotate` and `tags` work here too |
+| `.miniview 2` | Show or hide window 2. `on`, `off`, `reset`, `reload`, `center`, `rotate` and `tags` work here too |
 | `.miniview 2 name Tower` | Give window 2 a name for its title bar. Without a name, take it away |
 | `.miniview 2 remove` | Remove window 2 |
 | `.miniview update` | Look for a new version, and open its page in your browser if there is one |
@@ -134,7 +163,7 @@ Open [ESMiniView.sln](ESMiniView.sln), choose **Release** and **Win32**, and bui
 
 | Program | Purpose |
 |---|---|
-| `unit_tests` | Checks the file readers, tags, ground labels, projection, commands, window placement, background loading and version numbers |
-| `load_pack <folder>` | Loads and draws every view of every profile below a folder |
+| `unit_tests` | Checks the file readers, tags, ground labels, projection, places, bookmarks, commands, window placement, background loading and version numbers |
+| `load_pack <folder>` | Loads and draws every view of every profile below a folder, and goes to every airport in its ground views |
 | `render_asr <prf> <asr> <width> <height> <out.bmp> [reference.bmp]` | Draws one view, and compares it with a picture of the same view in EuroScope |
 | `many_windows <folder>` | Measures the memory and drawing time of up to 50 views at once, with 150 aircraft, and of ground labels |

@@ -217,6 +217,8 @@ void SectorParser::RunwayLine(std::string_view line)
 	}
 	const std::string airport(TrimRight(line.substr(m_Tokens[8].offset)));
 	m_Data.runways[airport + " " + runway.ident[0] + "-" + runway.ident[1]] = runway;
+	const std::string ident(m_Tokens[8].text);
+	m_Data.airportNames[ident] = std::string(TrimBoth(std::string_view(airport).substr(ident.size())));
 }
 
 NameMap<LineGroup>* SectorParser::GroupFor(Section section)

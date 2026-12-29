@@ -2,12 +2,14 @@
 // are written to the temporary folder and removed again.
 
 #include "../ESMiniView/Asr.hpp"
+#include "../ESMiniView/Bookmarks.hpp"
 #include "../ESMiniView/GroundLabels.hpp"
 #include "../ESMiniView/GroundRenderer.hpp"
 #include "../ESMiniView/Json.hpp"
 #include "../ESMiniView/Layout.hpp"
 #include "../ESMiniView/MapView.hpp"
 #include "../ESMiniView/Paths.hpp"
+#include "../ESMiniView/Places.hpp"
 #include "../ESMiniView/Profile.hpp"
 #include "../ESMiniView/ProfileFinder.hpp"
 #include "../ESMiniView/Scene.hpp"
@@ -626,10 +628,220 @@ void TestMapView(const Folder& folder)
 	CHECK(!IsRectEmpty(&(box = picture.Find(0x00FFFF))));	// where they came from
 }
 
+// Several airports, three of them close together, and one without a runway.
+const char kPlaces[] =
+	"[INFO]\r\nTest\r\nTEST_CTR\r\nEGKK\r\nN051.00.00.000\r\nW001.00.00.000\r\n60\r\n36\r\n0\r\n1\r\n"
+	"[AIRPORT]\r\nEGKK 124.225 N051.09.00.000 W000.12.00.000 D\r\nEGKB 134.800 N051.19.48.000 E000.01.48.000 D\r\n"
+	"EGKR 119.600 N051.12.36.000 W000.08.24.000 D\r\nEGHI 118.200 N050.57.00.000 W001.21.36.000 D\r\nEGXX 000.000 N051.09.00.000 W000.10.30.000 D\r\n"
+	"[RUNWAY]\r\n08R 26L 078 258 N051.08.44.000 W000.12.41.000 N051.09.03.000 W000.10.04.000 EGKK London Gatwick\r\n"
+	"03  21  029 209 N051.19.17.000 E000.01.32.000 N051.20.12.000 E000.02.24.000 EGKB London Biggin Hill\r\n"
+	"07  25  074 254 N051.12.30.000 W000.08.58.000 N051.12.40.000 W000.07.41.000 EGKR Redhill\r\n"
+	"02  20  018 198 N050.56.35.000 W001.21.49.000 N050.57.28.000 W001.21.20.000 EGHI Southampton\r\n"
+	"[VOR]\r\nBIG 115.100 N051.19.51.150 E000.02.05.320\r\n"
+	"[NDB]\r\nGY 365.000 N051.07.50.000 W000.18.57.000\r\n"
+	"[FIXES]\r\nGATEX N050.40.00.000 W000.12.00.000\r\nBIG N052.00.00.000 W002.00.00.000\r\nLOREL N052.00.00.000 W000.03.00.000\r\n";
+
+std::string Idents(const std::vector<Place>& places)
+{
+	std::string idents;
+	for (const Place& place : places)
+		idents += (idents.empty() ? "" : " ") + place.ident;
+	return idents;
+}
+
+void TestPlaces(const Folder& folder)
+{
+	folder.Write("B/Sector/T.sct", kPlaces);
+	const std::string settings = "Settings\tsector\t\\..\\Sector\\T.sct\r\n";
+	const std::string profile = folder.Write("B/Test/Test.prf", settings);
+	const std::string shared = folder.Write("B/ASR/S_Ground.asr", "DisplayTypeName:SMR radar display\r\nWINDOWAREA:50.930000:-1.390000:50.970000:-1.330000\r\nPLUGIN:vSMR Vatsim UK:Airport:EGHI\r\n");
+	const std::string plain = folder.Write("B/ASR/Plain.asr", "DisplayTypeName:Standard ES radar screen\r\nDisplayRotation:90.0\r\nWINDOWAREA:50.930000:-1.390000:50.970000:-1.330000\r\n");
+	std::string failure;
+	const std::shared_ptr<const Scene> scene = BuildScene(profile, shared, failure);
+	CHECK(scene != nullptr);
+	if (scene == nullptr)
+		return;
+	const SectorData& sector = *scene->sector;
+	const GeoPoint gatwick = { 51.15, -0.2 };
+
+	Place place;
+	CHECK(FindPlace(sector, " egkb ", place) && place.kind == PlaceKind::Airport && place.ident == "EGKB" && place.name == "London Biggin Hill" && Near(place.position.lat, 51.33));
+	CHECK(FindPlace(sector, "BIG", place) && place.kind == PlaceKind::Vor && Near(place.position.lat, 51.330875));
+	CHECK(FindPlace(sector, "GATEX", place) && place.kind == PlaceKind::Fix);
+	CHECK(!FindPlace(sector, "EGK", place) && !FindPlace(sector, "", place));
+
+	CHECK(Idents(SearchPlaces(sector, "", gatwick, 100)) == "EGKK EGXX EGKR EGKB EGHI");
+	CHECK(Idents(SearchPlaces(sector, "", { 50.95, -1.36 }, 2)) == "EGHI EGKK");
+	CHECK(Idents(SearchPlaces(sector, "egk", gatwick, 100)) == "EGKK EGKR EGKB");
+	CHECK(Idents(SearchPlaces(sector, "kb", gatwick, 100)) == "EGKB");
+	CHECK(Idents(SearchPlaces(sector, "big", gatwick, 100)) == "BIG BIG EGKB");		// exactly that first, then Biggin Hill
+	CHECK(Idents(SearchPlaces(sector, "gat", gatwick, 100)) == "EGKK GATEX");
+	CHECK(Idents(SearchPlaces(sector, "hampton", gatwick, 100)) == "EGHI");
+	CHECK(Idents(SearchPlaces(sector, "London", gatwick, 100)) == "EGKK EGKB");
+	CHECK(SearchPlaces(sector, "nowhere", gatwick, 100).empty());
+	CHECK(Near(SearchPlaces(sector, "EGKB", gatwick, 1)[0].distance, 13.8, 0.1));
+
+	CHECK(NameOfPoint(sector, gatwick) == "EGKK");
+	CHECK(NameOfPoint(sector, { 51.33, 0.03 }) == "EGKB");		// rather than the VOR on it
+	CHECK(NameOfPoint(sector, { 50.67, -0.2 }) == "GATEX");
+	CHECK(NameOfPoint(sector, { 49.0, 5.0 }).empty());
+
+	// Whose ground labels a shared view shows.
+	CHECK(AirportInView(sector, "EGHI", { 50.95, -1.36 }, 1.0) == "EGHI");
+	CHECK(AirportInView(sector, "EGHI", gatwick, 1.0) == "EGKK");
+	CHECK(AirportInView(sector, "EGHI", { 51.15, -0.176 }, 1.0) == "EGKK");		// nearer to the one without a runway
+	CHECK(AirportInView(sector, "EGHI", { 51.21, -0.14 }, 1.0) == "EGKR");
+	CHECK(AirportInView(sector, "EGHI", { 51.18, -0.17 }, 1.0) == "EGKR" || AirportInView(sector, "EGHI", { 51.18, -0.17 }, 1.0) == "EGKK");
+	CHECK(AirportInView(sector, "EGKK", { 51.18, -0.17 }, 1.0) == "EGKK");		// between the two
+	CHECK(AirportInView(sector, "EGKK", { 51.21, -0.14 }, 30.0) == "EGKK");		// zoomed out
+	CHECK(AirportInView(sector, "EGHI", { 51.15, -0.2 }, 30.0) == "EGKK");
+	CHECK(AirportInView(sector, "EGHI", { 49.0, 5.0 }, 1.0) == "EGHI");
+	CHECK(AirportInView(sector, "ZZZZ", { 49.0, 5.0 }, 1.0) == "ZZZZ");
+
+	// Going there.
+	MapView view;
+	view.Center(gatwick);				// without a map this must do no harm
+	view.Show(MapArea());
+	CHECK(view.GroundAirport().empty() && !view.IsAt(MapArea()));
+	view.Resize(401, 301);
+	view.SetScene(scene, MapPosition());
+	CHECK(view.GroundAirport() == "EGHI");
+	const double scale = view.Area().width;
+	view.Center(gatwick);
+	CHECK(view.GroundAirport() == "EGKK" && Near(view.Middle().lat, 51.15) && Near(view.Middle().lon, -0.2) && Near(view.Area().width, scale));
+	CHECK(!view.Position().fitted);
+	view.SetScene(BuildScene(profile, plain, failure), MapPosition());
+	view.Center(gatwick);
+	CHECK(view.GroundAirport().empty() && view.Rotation() == 90.0);		// its view names none
+
+	// A bookmark brings back what was shown, turned as it was.
+	view.Rotate(30.0);
+	const MapArea area = view.Area();
+	const double before = view.Position().scale;
+	CHECK(view.IsAt(area) && area.turned && area.rotation == 30.0);
+	view.Zoom(50, 60, 4.0);
+	CHECK(!view.IsAt(area));
+	view.Show(area);
+	CHECK(view.IsAt(area) && Near(view.Position().scale, before, before * 1e-9) && Near(view.Middle().lon, -0.2));
+	view.RotateAsView();
+	CHECK(!view.IsAt(area) && view.Rotation() == 90.0);
+	view.Pan(3, 0);
+	view.Show(area);
+	CHECK(view.IsAt(area) && view.Rotation() == 30.0);
+
+	// In a window of another size it is all there, and no more zoomed out than that takes.
+	view.Resize(201, 301);
+	CHECK(!view.IsAt(area));
+	view.Show(area);
+	CHECK(view.IsAt(area) && Near(view.Position().scale, before / 2.0, 1e-6) && view.Area().height >= area.height);
+
+	// One that was not turned takes the rotation of the view.
+	view.RotateAsView();
+	const MapArea straight = view.Area();
+	view.Rotate(180.0);
+	view.Show(straight);
+	CHECK(!straight.turned && view.Rotation() == 90.0 && view.IsAt(straight));
+}
+
+std::string Names(const Bookmarks& bookmarks, const std::string& view)
+{
+	std::string names;
+	for (const Bookmark& bookmark : bookmarks.For(view))
+		names += (names.empty() ? "" : ", ") + bookmark.name;
+	return names;
+}
+
+void TestBookmarks(const Folder& folder)
+{
+	CHECK(ViewKey("C:\\UK\\Data\\ASR\\AC_S\\S_Ground.asr") == "AC_S\\S_Ground.asr" && ViewKey("x.asr") == "x.asr");
+
+	const std::vector<std::string> files = { folder.At("none\\marks.txt"), folder.At("marks.txt") };	// the first cannot be written
+	const std::string ground = "AC_S\\S_Ground.asr", radar = "AC_S\\S_Radar.asr";
+	Bookmarks bookmarks(files);
+	CHECK(Names(bookmarks, ground).empty() && bookmarks.Path() == files[0]);
+	Bookmark bookmark;
+	bookmark.view = ground;
+	bookmark.name = "  Biggin | Hill\t";
+	bookmark.area.center = { 51.330833, 0.0325 };
+	bookmark.area.width = 2.25;
+	bookmark.area.height = 1.5;
+	CHECK(bookmarks.Add(bookmark) && bookmarks.Path() == files[1] && Names(bookmarks, "ac_s\\S_GROUND.asr") == "Biggin / Hill");
+	bookmark.name = "EGHI";
+	bookmark.area.turned = true;
+	bookmark.area.rotation = 37.5;
+	CHECK(bookmarks.Add(bookmark) && bookmarks.Add(bookmark) && Names(bookmarks, ground) == "Biggin / Hill, EGHI, EGHI 2" && Names(bookmarks, radar).empty());
+	bookmark.name = " ";
+	CHECK(bookmarks.Add(bookmark) && bookmarks.For(ground).size() == 3);
+	bookmark.name = std::string(200, 'x');
+	CHECK(bookmarks.Add(bookmark) && bookmarks.For(ground).back().name.size() == 40 && bookmarks.Remove(bookmarks.For(ground).back()));
+
+	// Another EuroScope reads the same.
+	Bookmarks other(files);
+	CHECK(Names(other, ground) == "Biggin / Hill, EGHI, EGHI 2" && !other.Refresh());
+	CHECK(other.Find(ground, "biggin / hill", bookmark) && !bookmark.area.turned && Near(bookmark.area.center.lat, 51.330833)
+		&& Near(bookmark.area.center.lon, 0.0325) && Near(bookmark.area.width, 2.25) && Near(bookmark.area.height, 1.5));
+	CHECK(other.Find(ground, "EGHI", bookmark) && bookmark.area.turned && Near(bookmark.area.rotation, 37.5));
+	CHECK(!other.Find(radar, "EGHI", bookmark));
+
+	const auto named = [&](const std::string& name) { bookmarks.Find(ground, name, bookmark); return bookmark; };
+	CHECK(bookmarks.Move(named("EGHI 2"), ground, -1) && Names(bookmarks, ground) == "Biggin / Hill, EGHI 2, EGHI");
+	CHECK(bookmarks.Move(named("EGHI"), ground, 1) && bookmarks.Move(named("Biggin / Hill"), ground, -1) && Names(bookmarks, ground) == "Biggin / Hill, EGHI 2, EGHI");
+	CHECK(bookmarks.Rename(named("EGHI 2"), "Stands") && bookmarks.Rename(named("Stands"), "stands") && Names(bookmarks, ground) == "Biggin / Hill, stands, EGHI");
+	CHECK(bookmarks.Rename(named("stands"), "eghi") && Names(bookmarks, ground) == "Biggin / Hill, eghi 2, EGHI");
+	CHECK(bookmarks.Rename(named("EGHI"), "") && bookmarks.For(ground).size() == 3);
+	bookmark = named("EGHI");
+	CHECK(bookmarks.SetEverywhere(bookmark, ground, true) && Names(bookmarks, radar) == "EGHI" && Names(bookmarks, ground) == "Biggin / Hill, eghi 2, EGHI");
+	CHECK(bookmarks.SetEverywhere(named("EGHI"), radar, false) && Names(bookmarks, radar) == "EGHI" && Names(bookmarks, ground) == "Biggin / Hill, eghi 2");
+	MapArea area = named("Biggin / Hill").area;
+	area.width = 9.0;
+	CHECK(bookmarks.Replace(bookmark, area) && named("Biggin / Hill").area.width == 9.0);
+	CHECK(other.Refresh() && !other.Refresh() && Names(other, ground) == "Biggin / Hill, eghi 2");
+
+	// One that has gone in the meantime.
+	Sleep(20);
+	CHECK(other.Remove(bookmark) && Names(other, ground) == "eghi 2");
+	CHECK(bookmarks.Rename(bookmark, "Back") && Names(bookmarks, ground) == "eghi 2");
+
+	// Lines by hand, and ones that make no sense. Those stay in the file.
+	Sleep(20);
+	folder.Write("marks.txt", "; mine\r\n* | Home | 51.5, -0.25 | 3, 2\n" + ground + " | Turned | 51,-1 | 3,2 | -90\r\nno sense\r\n" + ground + " | Pole | 95, 0 | 3, 2 |\r\n"
+		+ ground + " | Flat | 51, 0 | 0, 2 |\r\n" + ground + " | Words | a, b | 3, 2 |\r\n" + ground + " | HOME | 51, 0 | 3, 2 | north\r\n");
+	CHECK(bookmarks.Refresh() && Names(bookmarks, ground) == "Home, Turned" && Names(bookmarks, radar) == "Home" && named("Turned").area.rotation == -90.0);
+	CHECK(bookmarks.Remove(named("Home")));
+	std::string text;
+	CHECK(ReadWholeFile(files[1], text) && text.find("; mine\r\n") != std::string::npos && text.find("no sense\r\n") != std::string::npos
+		&& text.find("| Pole |") != std::string::npos && text.find("| Words |") != std::string::npos && text.find("Home") == std::string::npos);
+	const std::size_t size = text.size();
+	CHECK(bookmarks.Add(named("Turned")) && bookmarks.Remove(named("Turned 2")) && ReadWholeFile(files[1], text) && text.size() == size);	// no second header
+
+	// While it cannot be read nothing may be written over it.
+	{
+		Sleep(20);
+		folder.Write("marks.txt", text + "* | New | 51.5, -0.25 | 3, 2 |\r\n");
+		const HANDLE lock = CreateFileA(files[1].c_str(), GENERIC_READ, FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+		CHECK(!bookmarks.Refresh() && Names(bookmarks, ground) == "Turned");
+		CHECK(!bookmarks.Add(named("Turned")) && !Bookmarks(files).Add(named("Turned")));
+		CloseHandle(lock);
+		CHECK(bookmarks.Refresh() && Names(bookmarks, ground) == "Turned, New");
+	}
+
+	// The user's own file wins over the one next to the DLL.
+	const std::vector<std::string> both = { folder.At("pack.txt"), folder.At("marks.txt") };
+	folder.Write("pack.txt", "* | Pack | 51.5, -0.25 | 3, 2 |\r\n");
+	CHECK(Names(Bookmarks(both), ground) == "Turned, New");
+	DeleteFileA(both[1].c_str());
+	Bookmarks pack(both);
+	CHECK(Names(pack, ground) == "Pack" && pack.Remove(pack.For(ground)[0]) && !FileExists(both[1]) && pack.Path() == both[0]);
+	CHECK(bookmarks.Refresh() && Names(bookmarks, ground).empty());
+
+	CHECK(!Bookmarks({ files[0] }).Add(named("x")));
+	CHECK(!WriteWholeFile(files[0], "x") && WriteWholeFile(both[0], "") && ReadWholeFile(both[0], text) && text.empty());
+}
+
 // The parsed command in short, or "-" for a line that is not ours.
 std::string Parsed(const std::string& line)
 {
-	static const char* const names[] = { "unknown", "toggle", "show", "hide", "reset", "reload", "new", "list", "name", "remove", "rotate", "tags", "update" };
+	static const char* const names[] = { "unknown", "toggle", "show", "hide", "reset", "reload", "new", "list", "name", "remove", "rotate", "tags", "update", "center" };
 	WindowCommand command;
 	if (!ParseCommand(line, command))
 		return "-";
@@ -658,6 +870,7 @@ void TestCommands()
 	CHECK(Parsed(".miniview 2 rotate inf") == "2 unknown");
 	CHECK(Parsed(".miniview 3 tags NOVA 9000") == "3 tags NOVA 9000");
 	CHECK(Parsed(".miniview tags") == "0 tags");
+	CHECK(Parsed(".miniview 2 center Biggin Hill") == "2 center Biggin Hill" && Parsed(".miniview Centre egkb") == "0 center egkb" && Parsed(".miniview center") == "0 center");
 
 	CHECK(Parsed(".miniview update") == "0 update");
 	CHECK(Parsed(".miniview Update OFF") == "0 update off");
@@ -698,6 +911,18 @@ void TestLayout()
 		taken.push_back(place);
 	}
 	CHECK(inside);
+
+	// A row of buttons: all of them, or those from the wished one on.
+	const auto row = [](const std::vector<int>& widths, int room, std::size_t wished)
+	{
+		const RowSpan span = FitRow(widths, room, 20, wished);
+		return std::to_string(span.first) + "+" + std::to_string(span.count);
+	};
+	CHECK(row({ 50, 50, 50 }, 150, 0) == "0+3" && row({ 50, 50, 50 }, 150, 2) == "0+3");
+	CHECK(row({ 50, 50, 50 }, 149, 0) == "0+2" && row({ 50, 50, 50 }, 149, 1) == "1+2");
+	CHECK(row({ 50, 50, 50 }, 149, 2) == "1+2" && row({ 50, 50, 50 }, 149, 99) == "1+2");		// no room left unused at the end
+	CHECK(row({ 50, 50, 50, 50 }, 90, 1) == "1+1" && row({ 50, 50, 50, 50 }, 10, 3) == "3+1");
+	CHECK(row({ 90 }, 40, 0) == "0+1");
 
 	// Larger than EuroScope's window, or saved outside it.
 	const RECT large = { 10, 10, 2000, 2000 };
@@ -785,6 +1010,8 @@ int main()
 	TestGroundLabels(folder);
 	TestPlaceLabel();
 	TestMapView(folder);
+	TestPlaces(folder);
+	TestBookmarks(folder);
 	TestCommands();
 	TestLayout();
 	TestLoader(folder);

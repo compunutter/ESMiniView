@@ -76,6 +76,8 @@ bool ParseCommand(const std::string& line, WindowCommand& command)
 		{ "rotate", Action::Rotate, true, true, true },
 		{ "tags", Action::Tags, true, true, true },
 		{ "update", Action::Update, true, false, true },
+		{ "center", Action::Center, true, true, true },
+		{ "centre", Action::Center, true, true, true },
 	};
 	word = Lower(word);
 	for (const Entry& entry : entries)

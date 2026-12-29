@@ -20,9 +20,10 @@ namespace ESMiniView
 class GroundRenderer
 {
 public:
-	// The map is drawn already, with its corner at the given place of the device context.
+	// The map is drawn already, with its corner at the given place of the device context. The
+	// options are those of the scene, but for the airport.
 	void Draw(HDC dc, int left, int top, const Scene& scene, const Projection& projection,
-		const Traffic& traffic, const GroundProfile& profile, bool labels);
+		const Traffic& traffic, const GroundProfile& profile, const GroundOptions& options, bool labels);
 
 	// How many past positions a view needs.
 	static int HistoryOf(const GroundOptions& options);

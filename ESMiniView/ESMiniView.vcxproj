@@ -99,6 +99,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Asr.cpp" />
+    <ClCompile Include="Bookmarks.cpp" />
     <ClCompile Include="ESMiniView.cpp" />
     <ClCompile Include="GroundLabels.cpp" />
     <ClCompile Include="GroundRenderer.cpp" />
@@ -107,6 +108,7 @@
     <ClCompile Include="MiniWindow.cpp" />
     <ClCompile Include="Paths.cpp" />
     <ClCompile Include="PickerList.cpp" />
+    <ClCompile Include="Places.cpp" />
     <ClCompile Include="Plugin.cpp" />
     <ClCompile Include="Profile.cpp" />
     <ClCompile Include="ProfileFinder.cpp" />
@@ -116,12 +118,14 @@
     <ClCompile Include="Sector.cpp" />
     <ClCompile Include="Symbology.cpp" />
     <ClCompile Include="Tags.cpp" />
+    <ClCompile Include="TextField.cpp" />
     <ClCompile Include="TrafficSource.cpp" />
     <ClCompile Include="Updates.cpp" />
     <ClCompile Include="WindowCommands.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Asr.hpp" />
+    <ClInclude Include="Bookmarks.hpp" />
     <ClInclude Include="GroundLabels.hpp" />
     <ClInclude Include="GroundRenderer.hpp" />
     <ClInclude Include="Json.hpp" />
@@ -130,6 +134,7 @@
     <ClInclude Include="MiniWindow.hpp" />
     <ClInclude Include="Paths.hpp" />
     <ClInclude Include="PickerList.hpp" />
+    <ClInclude Include="Places.hpp" />
     <ClInclude Include="Plugin.hpp" />
     <ClInclude Include="Profile.hpp" />
     <ClInclude Include="ProfileFinder.hpp" />
@@ -140,6 +145,7 @@
     <ClInclude Include="Sector.hpp" />
     <ClInclude Include="Symbology.hpp" />
     <ClInclude Include="Tags.hpp" />
+    <ClInclude Include="TextField.hpp" />
     <ClInclude Include="TextLines.hpp" />
     <ClInclude Include="Theme.hpp" />
     <ClInclude Include="Traffic.hpp" />

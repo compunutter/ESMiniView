@@ -131,6 +131,24 @@ bool PickerList::Scroll(int rows)
 	return changed;
 }
 
+void PickerList::Step(int rows)
+{
+	const int count = static_cast<int>(m_Rows.size());
+	m_Hover = std::max(0, std::min(m_Hover + rows, count - 1));
+	const int shown = std::max(1, static_cast<int>(m_List.bottom - m_List.top) / kRowHeight);
+	m_First = std::max(m_Hover - shown + 1, std::min(m_First, m_Hover));
+	m_First = std::max(0, std::min(m_First, LastFirst()));
+}
+
+bool PickerList::PickHighlighted(int& id) const
+{
+	const std::size_t row = static_cast<std::size_t>(std::max(0, m_Hover));
+	if (row >= m_Rows.size() || !m_Rows[row].enabled)
+		return false;
+	id = m_Rows[row].id;
+	return true;
+}
+
 bool PickerList::Pick(int x, int y, int& id) const
 {
 	const int row = RowAt(x, y);
