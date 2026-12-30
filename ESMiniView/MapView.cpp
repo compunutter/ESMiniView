@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <unordered_set>
 
 namespace ESMiniView
 {
@@ -50,6 +52,42 @@ void MapView::SetScene(std::shared_ptr<const Scene> scene, const MapPosition& po
 		m_Projection.center = m_Scene->ToWorld(position.center);
 		m_Projection.scale = std::max(kSmallestScale, std::min(kLargestScale, position.scale));
 	}
+}
+
+// An aircraft that has gone may come back as another flight, so its tag is forgotten.
+void MapView::SetTraffic(std::shared_ptr<const Traffic> traffic)
+{
+	m_Traffic = std::move(traffic);
+	if (m_Tags.moved.empty() || m_Traffic == nullptr)
+		return;
+	std::unordered_set<std::string> present;
+	for (const Target& target : m_Traffic->targets)
+		present.insert(target.callsign);
+	for (auto tag = m_Tags.moved.begin(); tag != m_Tags.moved.end();)
+		tag = present.count(tag->first) != 0 ? std::next(tag) : m_Tags.moved.erase(tag);
+}
+
+std::string MapView::TagAt(int x, int y) const
+{
+	const auto found = std::find_if(m_Tags.drawn.rbegin(), m_Tags.drawn.rend(),
+		[&](const DrawnTag& tag) { return PtInRect(&tag.box, { x, y }) != FALSE; });
+	return found == m_Tags.drawn.rend() ? std::string() : found->callsign;
+}
+
+// From where it is on the screen, which for a ground label is not always its usual place.
+void MapView::MoveTag(const std::string& callsign, int dx, int dy)
+{
+	auto moved = m_Tags.moved.find(callsign);
+	if (moved == m_Tags.moved.end())
+	{
+		const auto drawn = std::find_if(m_Tags.drawn.begin(), m_Tags.drawn.end(),
+			[&](const DrawnTag& tag) { return tag.callsign == callsign; });
+		if (drawn == m_Tags.drawn.end())
+			return;
+		moved = m_Tags.moved.emplace(callsign, drawn->offset).first;
+	}
+	moved->second.x += dx;
+	moved->second.y += dy;
 }
 
 void MapView::Resize(int width, int height)
@@ -263,6 +301,7 @@ std::string MapView::GroundAirport() const
 
 void MapView::Draw(HDC dc, int left, int top)
 {
+	m_Tags.drawn.clear();
 	if (m_Scene == nullptr)
 		return;
 
@@ -297,14 +336,14 @@ void MapView::Draw(HDC dc, int left, int top)
 	{
 		GroundOptions options = m_Scene->groundOptions;
 		options.airport = GroundAirport();
-		m_GroundRenderer.Draw(dc, left, top, *m_Scene, m_Projection, *m_Traffic, *ground, options, tags);
+		m_GroundRenderer.Draw(dc, left, top, *m_Scene, m_Projection, *m_Traffic, *ground, options, tags, m_Tags);
 	}
 	else
 	{
 		OffsetViewportOrgEx(dc, left, top, NULL);
 		static const TagFamily builtIn;	// without settings it draws EuroScope's own tag
 		const TagFamily* family = m_Scene->tags.Find(inUse);
-		m_Renderer.DrawTraffic(dc, *m_Scene, m_Projection, *m_Traffic, !tags ? nullptr : family != nullptr ? family : &builtIn);
+		m_Renderer.DrawTraffic(dc, *m_Scene, m_Projection, *m_Traffic, !tags ? nullptr : family != nullptr ? family : &builtIn, m_Tags);
 	}
 	RestoreDC(dc, saved);
 }

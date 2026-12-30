@@ -2,6 +2,7 @@
 
 #include "Projection.hpp"
 #include "Scene.hpp"
+#include "TagPlaces.hpp"
 #include "Traffic.hpp"
 
 #ifndef NOMINMAX
@@ -30,8 +31,9 @@ public:
 	// The map. Slow enough to be worth keeping in a bitmap until the view moves.
 	void DrawMap(HDC dc, const Scene& scene, const Projection& projection);
 
-	// The aircraft, drawn over the map. Without tags when there is no family for them.
-	void DrawTraffic(HDC dc, const Scene& scene, const Projection& projection, const Traffic& traffic, const TagFamily* tags);
+	// The aircraft, drawn over the map. Without tags when there is no family for them. Tags go
+	// where they were moved to, and are added to those drawn.
+	void DrawTraffic(HDC dc, const Scene& scene, const Projection& projection, const Traffic& traffic, const TagFamily* tags, TagPlaces& places);
 
 	// Text height in pixels for a symbology size.
 	static int FontHeight(double size);
@@ -43,8 +45,8 @@ private:
 	void DrawPolygons(HDC dc, const Scene& scene, const Projection& projection);
 	void DrawLines(HDC dc, const Scene& scene, const Projection& projection);
 	void DrawTexts(HDC dc, const Scene& scene, const Projection& projection);
-	void DrawTarget(HDC dc, const Scene& scene, const Projection& projection, const Target& target, const TagFamily* tags);
-	void DrawTagLine(HDC dc, const Scene& scene, const TagLine& line, int left, int top, Color color);
+	void DrawTarget(HDC dc, const Scene& scene, const Projection& projection, const Target& target, const TagFamily* tags, TagPlaces& places);
+	int DrawTagLine(HDC dc, const Scene& scene, const TagLine& line, int left, int top, Color color);	// returns its right end
 
 	std::map<std::pair<std::string, int>, HFONT> m_Fonts;
 	std::vector<POINT> m_Points;

@@ -32,6 +32,7 @@ public:
 	virtual std::string ActiveProfile() = 0;	// the profile EuroScope is running, or empty
 	virtual void RefreshTraffic() = 0;			// hand every window a new snapshot
 	virtual UINT TrafficDelay() = 0;			// ms to gather updates before the next one
+	virtual void SelectAircraft(const std::string& callsign) = 0;	// in EuroScope
 	virtual void SettingsChanged() = 0;			// something in Settings() is different now
 	virtual void Tell(const std::string& message) = 0;
 	virtual Bookmarks& GetBookmarks() = 0;		// shared by all windows
@@ -96,7 +97,7 @@ public:
 private:
 	enum class Page { Profiles, Views, Loading, Failed, Places, Map };
 	enum class Part { None, Bar, Menu, Collapse, Close, Strip, Body, Edge };
-	enum class Drag { None, Move, Size, Pan };
+	enum class Drag { None, Move, Size, Pan, Tag };
 
 	// What is being typed in the strip, if anything.
 	enum class Typing { None, Place, NewName, Rename };
@@ -107,6 +108,7 @@ private:
 		int horizontal = 0;	// -1 left edge, 1 right edge
 		int vertical = 0;	// -1 top edge, 1 bottom edge
 		int button = 0;		// in the strip: a place in the list of bookmarks, or one of kButton...
+		std::string tag;	// on the map: the callsign of the tag there, or empty
 	};
 
 	// A button in the strip.

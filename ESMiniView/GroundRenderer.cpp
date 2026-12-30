@@ -168,9 +168,13 @@ public:
 	{
 	}
 
-	void Label(const Spot& spot, std::vector<RECT>& taken)
+	// Finds a place for a label, clear of those that have one already. One that the user has
+	// moved goes there regardless.
+	void Place(const Spot& spot, const POINT* moved, std::vector<RECT>& taken)
 	{
-		std::vector<std::vector<Word>> lines;
+		Written label;
+		label.spot = &spot;
+		std::vector<std::vector<Word>>& lines = label.lines;
 		double width = 0.0;
 		for (const std::vector<GroundWord>& words : spot.label.lines)
 		{
@@ -190,26 +194,36 @@ public:
 		const double height = static_cast<double>(m_Pitch) * lines.size();
 
 		static const std::vector<RECT> none;
-		const LabelPlace place = PlaceLabel(spot.at.x, spot.at.y, width, height, m_Profile.leader, m_Profile.apart ? taken : none);
-		taken.push_back({ static_cast<LONG>(place.left), static_cast<LONG>(place.top), static_cast<LONG>(place.left + width), static_cast<LONG>(place.top + height) });
-
-		m_Graphics.SetSmoothingMode(Gdiplus::SmoothingModeNone);
-		const Gdiplus::Pen pen(Gdiplus::Color(255, 255, 255));
-		m_Graphics.DrawLine(&pen, PointOf(spot.at.x, spot.at.y), PointOf(place.lineX, place.lineY));
-		if (spot.label.background.alpha > 0)
+		const LabelPlace usual = PlaceLabel(spot.at.x, spot.at.y, width, height, m_Profile.leader, none);
+		LabelPlace place = usual;
+		if (moved != nullptr)
 		{
-			const Gdiplus::SolidBrush box(ColorOf(spot.label.background));
-			m_Graphics.FillRectangle(&box, static_cast<INT>(place.left), static_cast<INT>(place.top), static_cast<INT>(width), static_cast<INT>(height));
+			place.left += moved->x;
+			place.top += moved->y;
 		}
-
-		const Gdiplus::SolidBrush plain(ColorOf(spot.label.text));
-		const Gdiplus::SolidBrush error(ColorOf(m_Profile.squawkError));
-		double top = place.top;
-		for (const std::vector<Word>& words : lines)
+		else if (m_Profile.apart)
+			place = PlaceLabel(spot.at.x, spot.at.y, width, height, m_Profile.leader, taken);
+		const RECT box = { static_cast<LONG>(place.left), static_cast<LONG>(place.top), static_cast<LONG>(place.left + width), static_cast<LONG>(place.top + height) };
+		if (moved != nullptr)
 		{
-			for (const Word& word : words)
-				m_Graphics.DrawString(word.text.c_str(), static_cast<INT>(word.text.size()), &m_Font, PointOf(place.left + word.left, top), word.error ? &error : &plain);
-			top += m_Pitch;
+			const POINT end = NearestIn(box, static_cast<LONG>(spot.at.x), static_cast<LONG>(spot.at.y));
+			place.lineX = end.x;
+			place.lineY = end.y;
+		}
+		taken.push_back(box);
+
+		label.line = { place.lineX, place.lineY };
+		label.tag = { spot.target->callsign, box, { static_cast<LONG>(place.left - usual.left), static_cast<LONG>(place.top - usual.top) } };
+		m_Labels.push_back(std::move(label));
+	}
+
+	// Those that were placed first, by hand, go on top.
+	void Draw(std::vector<DrawnTag>& drawn) const
+	{
+		for (auto label = m_Labels.rbegin(); label != m_Labels.rend(); ++label)
+		{
+			Draw(*label);
+			drawn.push_back(label->tag);
 		}
 	}
 
@@ -221,11 +235,44 @@ private:
 		bool error;
 	};
 
+	struct Written
+	{
+		const Spot* spot = nullptr;
+		std::vector<std::vector<Word>> lines;
+		WorldPoint line;	// where the leader line meets the box
+		DrawnTag tag;
+	};
+
+	void Draw(const Written& label) const
+	{
+		const Spot& spot = *label.spot;
+		const RECT& box = label.tag.box;
+		m_Graphics.SetSmoothingMode(Gdiplus::SmoothingModeNone);
+		const Gdiplus::Pen pen(Gdiplus::Color(255, 255, 255));
+		m_Graphics.DrawLine(&pen, PointOf(spot.at.x, spot.at.y), PointOf(label.line.x, label.line.y));
+		if (spot.label.background.alpha > 0)
+		{
+			const Gdiplus::SolidBrush background(ColorOf(spot.label.background));
+			m_Graphics.FillRectangle(&background, static_cast<INT>(box.left), static_cast<INT>(box.top), static_cast<INT>(box.right - box.left), static_cast<INT>(box.bottom - box.top));
+		}
+
+		const Gdiplus::SolidBrush plain(ColorOf(spot.label.text));
+		const Gdiplus::SolidBrush error(ColorOf(m_Profile.squawkError));
+		double top = box.top;
+		for (const std::vector<Word>& words : label.lines)
+		{
+			for (const Word& word : words)
+				m_Graphics.DrawString(word.text.c_str(), static_cast<INT>(word.text.size()), &m_Font, PointOf(box.left + word.left, top), word.error ? &error : &plain);
+			top += m_Pitch;
+		}
+	}
+
 	Gdiplus::Graphics& m_Graphics;
 	const GroundProfile& m_Profile;
 	const Gdiplus::Font m_Font;
 	const int m_Pitch;		// pixels from line to line
 	const int m_Blank;		// pixels between two items
+	std::vector<Written> m_Labels;
 };
 
 } // namespace
@@ -308,7 +355,7 @@ LabelPlace PlaceLabel(double x, double y, double width, double height, double le
 }
 
 void GroundRenderer::Draw(HDC dc, int left, int top, const Scene& scene, const Projection& projection,
-	const Traffic& traffic, const GroundProfile& profile, const GroundOptions& options, bool labels)
+	const Traffic& traffic, const GroundProfile& profile, const GroundOptions& options, bool labels, TagPlaces& places)
 {
 	if (m_Session == nullptr)
 		m_Session = Session::Get();
@@ -326,8 +373,9 @@ void GroundRenderer::Draw(HDC dc, int left, int top, const Scene& scene, const P
 		Spot spot;
 		spot.target = &target;
 		spot.at = painter.At(target.position);
-		if (spot.at.x < -kMargin || spot.at.y < -kMargin || spot.at.x > projection.width + kMargin || spot.at.y > projection.height + kMargin)
-			continue;
+		if ((spot.at.x < -kMargin || spot.at.y < -kMargin || spot.at.x > projection.width + kMargin || spot.at.y > projection.height + kMargin)
+			&& places.OffsetOf(target.callsign) == nullptr)
+			continue;	// a label that was moved can be anywhere
 		spot.label = rules.Describe(target);
 		if (spot.label.shown)
 			spots.push_back(std::move(spot));
@@ -366,9 +414,16 @@ void GroundRenderer::Draw(HDC dc, int left, int top, const Scene& scene, const P
 
 	Writer writer(graphics, profile, options.fontSize);
 	std::vector<RECT> taken;
-	for (const Spot& spot : spots)
-		if (spot.label.labelled)
-			writer.Label(spot, taken);
+	for (const bool byHand : { true, false })
+	{
+		for (const Spot& spot : spots)
+		{
+			const POINT* const moved = places.OffsetOf(spot.target->callsign);
+			if (spot.label.labelled && byHand == (moved != nullptr))
+				writer.Place(spot, moved, taken);
+		}
+	}
+	writer.Draw(places.drawn);
 }
 
 } // namespace ESMiniView

@@ -144,6 +144,7 @@
     <ClInclude Include="SceneLoader.hpp" />
     <ClInclude Include="Sector.hpp" />
     <ClInclude Include="Symbology.hpp" />
+    <ClInclude Include="TagPlaces.hpp" />
     <ClInclude Include="Tags.hpp" />
     <ClInclude Include="TextField.hpp" />
     <ClInclude Include="TextLines.hpp" />

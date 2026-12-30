@@ -217,6 +217,18 @@ UINT CESMiniViewPlugin::TrafficDelay()
 	return static_cast<UINT>(std::min(2000.0, std::max(150.0, 9.0 * m_RefreshTime)));
 }
 
+// By flight plan where there is one: vSMR's source says that selecting by radar target does not
+// work, whatever the SDK promises. Without a flight plan it is all there is to try.
+void CESMiniViewPlugin::SelectAircraft(const std::string& callsign)
+{
+	const EuroScopePlugIn::CFlightPlan plan = FlightPlanSelect(callsign.c_str());
+	const EuroScopePlugIn::CRadarTarget radar = RadarTargetSelect(callsign.c_str());
+	if (plan.IsValid())
+		SetASELAircraft(plan);
+	else if (radar.IsValid())
+		SetASELAircraft(radar);
+}
+
 // ---- commands --------------------------------------------------------------------------
 
 bool CESMiniViewPlugin::OnCompileCommand(const char* sCommandLine)

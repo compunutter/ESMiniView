@@ -29,6 +29,7 @@ private:
 	virtual std::string ActiveProfile();
 	virtual void RefreshTraffic();
 	virtual UINT TrafficDelay();
+	virtual void SelectAircraft(const std::string& callsign);
 	virtual void SettingsChanged();
 	virtual void Tell(const std::string& message);
 	virtual ESMiniView::Bookmarks& GetBookmarks() { return m_Bookmarks; }

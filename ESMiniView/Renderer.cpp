@@ -10,6 +10,7 @@ namespace
 
 const int kShapeHistory = 14;
 const int kClearance = 15;	// pixels around an aircraft that only its symbol may use
+const int kLineGap = 2;		// between a tag that was moved and the line to it
 
 // Keeps a GDI object selected for a scope, and deletes it afterwards when it owns it.
 class Selected
@@ -311,7 +312,7 @@ void Renderer::DrawMap(HDC dc, const Scene& scene, const Projection& projection)
 	DrawTexts(dc, scene, projection);
 }
 
-void Renderer::DrawTraffic(HDC dc, const Scene& scene, const Projection& projection, const Traffic& traffic, const TagFamily* tags)
+void Renderer::DrawTraffic(HDC dc, const Scene& scene, const Projection& projection, const Traffic& traffic, const TagFamily* tags, TagPlaces& places)
 {
 	SetBkMode(dc, TRANSPARENT);
 	SetTextAlign(dc, TA_LEFT | TA_TOP);
@@ -324,15 +325,17 @@ void Renderer::DrawTraffic(HDC dc, const Scene& scene, const Projection& project
 			continue;
 		if (!target.modeC && !scene.asr.showStandby)
 			continue;
-		DrawTarget(dc, scene, projection, target, tags);
+		DrawTarget(dc, scene, projection, target, tags, places);
 	}
 }
 
-void Renderer::DrawTarget(HDC dc, const Scene& scene, const Projection& projection, const Target& target, const TagFamily* tags)
+void Renderer::DrawTarget(HDC dc, const Scene& scene, const Projection& projection, const Target& target, const TagFamily* tags, TagPlaces& places)
 {
+	// A tag that was moved can be anywhere, so it shows even when its aircraft does not.
+	const POINT* const moved = tags == nullptr ? nullptr : places.OffsetOf(target.callsign);
 	const RECT bounds = Bounds(projection);
 	const Pixel at = projection.ToPixel(scene.ToWorld(target.position));
-	if (!Visible(bounds, at.x - 300, at.y - 300, at.x + 300, at.y + 300))
+	if (moved == nullptr && !Visible(bounds, at.x - 300, at.y - 300, at.x + 300, at.y + 300))
 		return;
 
 	const Style& style = scene.symbology.Get(StateStyle(target.state));
@@ -372,7 +375,7 @@ void Renderer::DrawTarget(HDC dc, const Scene& scene, const Projection& projecti
 	DrawShape(dc, scene.symbology.Shape(shape), at.x, at.y, style.color);
 
 	// Most aircraft are outside a small window. Tags take the most time, so leave out theirs.
-	if (tags == nullptr || at.x + kClearance >= bounds.right)
+	if (tags == nullptr || (moved == nullptr && at.x + kClearance >= bounds.right))
 		return;
 
 	const Tag tag = tags->Build(target, scene.symbology.transitionAltitude);
@@ -382,17 +385,34 @@ void Renderer::DrawTarget(HDC dc, const Scene& scene, const Projection& projecti
 
 	// The line of the anchor item keeps its distance from the aircraft, others go around it.
 	const int pitch = static_cast<int>(metrics.tmHeight - metrics.tmInternalLeading);
-	int top = at.y - pitch * (static_cast<int>(tag.anchor) + 1);
+	const POINT offset = moved == nullptr ? POINT{ 0, 0 } : *moved;
+	const int left = at.x + kClearance + offset.x;
+	int top = at.y - pitch * (static_cast<int>(tag.anchor) + 1) + offset.y;
+	RECT box = { left, top, left, top };
 	for (const TagLine& line : tag.lines)
 	{
-		const int left = at.x + kClearance;
 		if (top + metrics.tmHeight > 0 && top < bounds.bottom)
-			DrawTagLine(dc, scene, line, left, top, style.color);
+			box.right = std::max<LONG>(box.right, DrawTagLine(dc, scene, line, left, top, style.color));
+		box.bottom = top + metrics.tmHeight;
 		top += pitch;
 	}
+	if (box.right == box.left)
+		return;
+	places.drawn.push_back({ target.callsign, box, offset });
+
+	// Away from its usual place it takes a line to tell whose tag it is.
+	if (moved == nullptr)
+		return;
+	InflateRect(&box, kLineGap, 0);
+	const POINT end = NearestIn(box, at.x, at.y);
+	const int unclipped = SaveDC(dc);
+	ExcludeClipRect(dc, at.x - kClearance, at.y - kClearance, at.x + kClearance, at.y + kClearance);
+	MoveToEx(dc, at.x, at.y, NULL);
+	LineTo(dc, end.x, end.y);
+	RestoreDC(dc, unclipped);
 }
 
-void Renderer::DrawTagLine(HDC dc, const Scene& scene, const TagLine& line, int left, int top, Color color)
+int Renderer::DrawTagLine(HDC dc, const Scene& scene, const TagLine& line, int left, int top, Color color)
 {
 	for (const TagRun& run : line)
 	{
@@ -402,6 +422,7 @@ void Renderer::DrawTagLine(HDC dc, const Scene& scene, const TagLine& line, int 
 		TextOutA(dc, left, top, run.text.c_str(), static_cast<int>(run.text.size()));
 		left += size.cx;
 	}
+	return left;
 }
 
 } // namespace ESMiniView

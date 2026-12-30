@@ -149,6 +149,9 @@
     <ClInclude Include="Symbology.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="TagPlaces.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="Tags.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>

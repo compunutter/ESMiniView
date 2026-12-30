@@ -124,7 +124,8 @@ int main(int count, char** arguments)
 			GdiFlush();
 			map += Since(start);
 			start = std::chrono::steady_clock::now();
-			renderer.DrawTraffic(dc, *scene, projection, traffic, scene->tags.Find(scene->asr.tagFamily));
+			TagPlaces places;
+			renderer.DrawTraffic(dc, *scene, projection, traffic, scene->tags.Find(scene->asr.tagFamily), places);
 			GdiFlush();
 			aircraft += Since(start);
 
@@ -135,7 +136,10 @@ int main(int count, char** arguments)
 				const GroundProfile& ground = *scene->ground.Find(scene->ground.Names().front());
 				start = std::chrono::steady_clock::now();
 				for (int i = 0; i < 10; ++i)
-					groundRenderer.Draw(dc, 0, 0, *scene, projection, crowd, ground, scene->groundOptions, true);
+				{
+					places.drawn.clear();
+					groundRenderer.Draw(dc, 0, 0, *scene, projection, crowd, ground, scene->groundOptions, true, places);
+				}
 				GdiFlush();
 				printf("   ground labels: %.1f ms for 150 aircraft on %s\n", Since(start) / 10.0, scene->name.c_str());
 			}

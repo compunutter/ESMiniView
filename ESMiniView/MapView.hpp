@@ -44,7 +44,7 @@ public:
 
 	void SetScene(std::shared_ptr<const Scene> scene, const MapPosition& position);
 	const Scene* GetScene() const { return m_Scene.get(); }
-	void SetTraffic(std::shared_ptr<const Traffic> traffic) { m_Traffic = std::move(traffic); }
+	void SetTraffic(std::shared_ptr<const Traffic> traffic);
 
 	void Resize(int width, int height);
 	void Pan(int dx, int dy);
@@ -65,6 +65,13 @@ public:
 
 	// Draws at the given corner of the device context.
 	void Draw(HDC dc, int left, int top);
+
+	// Tags as they were last drawn, by the callsign of their aircraft. One that is moved keeps
+	// its distance from the aircraft until that is gone.
+	std::string TagAt(int x, int y) const;	// empty when there is none
+	void MoveTag(const std::string& callsign, int dx, int dy);
+	bool HasMovedTags() const { return !m_Tags.moved.empty(); }
+	void PutTagsBack() { m_Tags.moved.clear(); }
 
 	bool aircraft = true;
 	bool tags = true;
@@ -91,6 +98,7 @@ private:
 	Projection m_Projection;
 	Renderer m_Renderer;
 	GroundRenderer m_GroundRenderer;
+	TagPlaces m_Tags;
 	HBITMAP m_Bitmap = NULL;
 	int m_BitmapWidth = 0;
 	int m_BitmapHeight = 0;

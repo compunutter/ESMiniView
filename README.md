@@ -24,6 +24,8 @@ Each window can be moved, resized, collapsed, panned and zoomed. It draws any vi
 | Drag an edge or corner | Resize |
 | Double click the title bar, or the arrow button | Collapse to the title bar, and back |
 | Drag the map | Pan |
+| Drag a tag | [Move it](#moving-and-clicking-tags) |
+| Click a tag | Select the aircraft in EuroScope |
 | Mouse wheel | Zoom |
 | Shift + mouse wheel | Turn the map, 5 degrees at a time |
 | **Go to...** | Move the map to an [airport, navaid or fix](#going-to-a-place) |
@@ -39,6 +41,14 @@ The menu can also reset pan and zoom, choose another view, and turn aircraft and
 **Tags** in the menu lists the tag families in the profile's tag settings, to use in this window instead of the one the view asks for. The choice stays when the window shows another view. Where the profile of that view has no such family, the view's own is used. Families that are *mostly left out* are made of items from another plugin, which cannot be read, so little more than the callsign and level remains of them.
 
 ![The right-click menu with the Tags list open](docs/tags-menu.png)
+
+### Moving and clicking tags
+
+Drag a tag or a ground label with the left mouse button to put it somewhere else. It keeps that distance from the aircraft, with a line between the two, until the aircraft is gone, another view is chosen or EuroScope is closed. Other ground labels make room for it. Each window has its own arrangement, and nothing moves in EuroScope itself.
+
+**Put moved tags back** under **Tags** in the right-click menu undoes this for the whole window.
+
+A click on a tag makes its aircraft the selected one (ASEL) in EuroScope, so that what you type or press next is for that aircraft.
 
 ## Going to a place
 
@@ -130,7 +140,7 @@ If a view or profile names a sector file that is not there, the newest one of th
 
 - What other plugins draw is not there, such as TopSky maps and menus. vSMR's ground labels are the exception.
 - Tag items supplied by other plugins cannot be read. The callsign and the UK intention code are replaced by EuroScope's callsign and destination. The others are left out.
-- Tags cannot be clicked or moved, and there is no detailed tag.
+- A click on a tag selects the aircraft, whichever item it is on. The items have no functions of their own, and there is no detailed tag.
 - Arrival times in tags are left empty.
 - The background of active sectors and the centrelines that follow the active arrival runway are not drawn.
 - Changes made in EuroScope's symbology or tag dialogs appear after they are saved and `.miniview reload` is given.

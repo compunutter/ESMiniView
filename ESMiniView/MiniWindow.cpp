@@ -48,7 +48,7 @@ const int kButtonCancel = -6;
 enum MenuCommand
 {
 	kMenuFit = 1, kMenuPick, kMenuAircraft, kMenuTags, kMenuNew, kMenuRemove, kMenuCollapse, kMenuHide,
-	kMenuRotationOfView, kMenuTagsOfView, kMenuGoTo, kMenuBookmark, kMenuButtons,
+	kMenuRotationOfView, kMenuTagsOfView, kMenuTagsBack, kMenuGoTo, kMenuBookmark, kMenuButtons,
 	kMenuWindow = 1000,		// and up, by number
 	kMenuRotation = 2000,	// and up, by degrees
 	kMenuFamily = 3000,		// and up, by place in the tag settings
@@ -463,14 +463,21 @@ MiniWindow::Hit MiniWindow::HitTest(POINT point) const
 		return hit;
 	}
 	hit.part = point.y < kEdge + kBar ? Part::Bar : Part::Body;
+	if (hit.part == Part::Body && m_Page == Page::Map)
+	{
+		const RECT body = BodyRect();
+		hit.tag = m_Map.TagAt(point.x - body.left, point.y - body.top);
+	}
 	return hit;
 }
 
 void MiniWindow::SetCursorFor(const Hit& hit) const
 {
 	LPCSTR name = IDC_ARROW;
-	if (m_Drag == Drag::Pan)
+	if (m_Drag == Drag::Pan || m_Drag == Drag::Tag)
 		name = IDC_SIZEALL;
+	else if (!hit.tag.empty())
+		name = IDC_HAND;
 	else if (hit.part == Part::Edge)
 		name = hit.horizontal * hit.vertical > 0 ? IDC_SIZENWSE
 			: hit.horizontal * hit.vertical < 0 ? IDC_SIZENESW
@@ -643,7 +650,7 @@ void MiniWindow::Press(POINT point, bool left)
 	const Hit hit = HitTest(point);
 	Drag drag = Drag::None;
 	if (hit.part == Part::Body)
-		drag = m_Page == Page::Map ? Drag::Pan : Drag::None;
+		drag = m_Page != Page::Map ? Drag::None : left && !hit.tag.empty() ? Drag::Tag : Drag::Pan;
 	else if (left && hit.part == Part::Bar)
 		drag = Drag::Move;
 	else if (left && hit.part == Part::Edge)
@@ -707,6 +714,19 @@ void MiniWindow::Move(POINT point)
 		Redraw();
 		return;
 	}
+	if (m_Drag == Drag::Tag)
+	{
+		// The spot it is held by stays on the map, or there would be no way to get it back.
+		const RECT body = BodyRect();
+		screen.x = std::max(body.left, std::min(point.x, body.right - 1));
+		screen.y = std::max(body.top, std::min(point.y, body.bottom - 1));
+		ClientToScreen(m_Window, &screen);
+		m_Map.MoveTag(m_DragHit.tag, screen.x - m_DragFrom.x, screen.y - m_DragFrom.y);
+		m_DragFrom = screen;
+		SetCursorFor(m_DragHit);
+		Redraw();
+		return;
+	}
 
 	const RECT client = ClientOfOwner();
 	RECT place = m_DragPlace;
@@ -738,7 +758,7 @@ void MiniWindow::Move(POINT point)
 
 void MiniWindow::EndDrag()
 {
-	const bool changed = m_Drag != Drag::None && m_Dragged;
+	const bool changed = m_Drag != Drag::None && m_Drag != Drag::Tag && m_Dragged;	// tags are not kept
 	m_Drag = Drag::None;
 	if (changed)
 		Changed();
@@ -791,6 +811,8 @@ void MiniWindow::Release(POINT point, bool left)
 		int id = 0;
 		if (m_Page != Page::Map && m_Picker.Pick(point.x, point.y, id))
 			Pick(id);
+		else if (m_Page == Page::Map && !m_DragHit.tag.empty())
+			m_Host.SelectAircraft(m_DragHit.tag);	// even if it has moved on under the mouse
 		break;
 	}
 	default:
@@ -1179,6 +1201,10 @@ void MiniWindow::ShowMenu(POINT point)
 	case kMenuTagsOfView:
 		ChooseTags(std::string());
 		return;
+	case kMenuTagsBack:
+		m_Map.PutTagsBack();
+		Redraw();
+		return;
 	default:
 		if (command >= kMenuBookmarks)
 			Open(bookmarks[command - kMenuBookmarks]);
@@ -1228,6 +1254,7 @@ HMENU MiniWindow::TagsMenu(const std::vector<std::string>& families) const
 	const std::string asked = m_Map.TagsOfView();
 	const bool chosen = !m_Map.tagFamily.empty() && inUse == m_Map.tagFamily;
 	AppendMenuA(menu, MF_STRING | (m_Map.tags ? MF_CHECKED : 0), kMenuTags, "Show tags");
+	AppendMenuA(menu, MF_STRING | (m_Map.HasMovedTags() ? 0 : MF_GRAYED), kMenuTagsBack, "Put moved tags back");
 	AppendMenuA(menu, MF_SEPARATOR, 0, NULL);
 	AppendMenuA(menu, MF_STRING | (chosen ? 0 : MF_CHECKED), kMenuTagsOfView,
 		MenuText("As the view asks: " + (asked.empty() ? "EuroScope's own" : asked)).c_str());
@@ -1452,6 +1479,7 @@ void MiniWindow::Pick(int id)
 	else if (m_Page == Page::Views && id < static_cast<int>(m_Views.size()))
 	{
 		m_Profile = m_Browsing;
+		m_Map.PutTagsBack();
 		LoadView(std::string(m_Views[id].path), MapPosition());
 		Changed();
 	}

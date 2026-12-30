@@ -628,6 +628,165 @@ void TestMapView(const Folder& folder)
 	CHECK(!IsRectEmpty(&(box = picture.Find(0x00FFFF))));	// where they came from
 }
 
+Target Aircraft(const std::string& callsign, double lat, double lon)
+{
+	Target target;
+	target.callsign = callsign;
+	target.position = { lat, lon };
+	target.planned = target.correlated = target.modeC = target.primary = target.secondary = true;
+	target.origin = "EGKK";
+	target.type = "A388";
+	target.squawk = target.assignedSquawk = "4601";
+	return target;
+}
+
+// Where a tag can be grabbed: the box of all points that lead to it.
+RECT TagBox(const MapView& view, const std::string& callsign)
+{
+	RECT box = { 9999, 9999, -9999, -9999 };
+	for (int y = -100; y < 400; ++y)
+		for (int x = -100; x < 500; ++x)
+			if (view.TagAt(x, y) == callsign)
+				box = { std::min<LONG>(box.left, x), std::min<LONG>(box.top, y), std::max<LONG>(box.right, x + 1), std::max<LONG>(box.bottom, y + 1) };
+	return box;
+}
+
+bool Moved(const RECT& from, const RECT& to, int dx, int dy)
+{
+	return to.left == from.left + dx && to.right == from.right + dx && to.top == from.top + dy && to.bottom == from.bottom + dy;
+}
+
+// Uses the files of TestMapView.
+void TestMoveTags(const Folder& folder)
+{
+	const std::string profile = folder.At("G\\Test\\Test.prf");
+	std::string failure;
+	const std::shared_ptr<const Scene> scene = BuildScene(profile, folder.At("G\\ASR\\Smr.asr"), failure);
+	CHECK(scene != nullptr);
+	if (scene == nullptr)
+		return;
+	// In the middle of the map, but not on the edge between two pixels, where panning could
+	// round it either way.
+	const std::shared_ptr<Traffic> both = std::make_shared<Traffic>();
+	both->targets = { Aircraft("EZY1", 51.14998, -0.18998), Aircraft("EZY2", 51.14998, -0.18998) };
+	const std::shared_ptr<Traffic> second = std::make_shared<Traffic>();
+	second->targets = { both->targets[1] };
+
+	const unsigned int blue = 0x2832C8, white = 0xFFFFFF;
+	Picture picture;
+	for (const char* const family : { "NODE", "vSMR Easy" })
+	{
+		const bool ground = std::string(family) != "NODE";
+		MapView view;
+		view.Resize(301, 201);
+		view.SetScene(scene, MapPosition());
+		view.tagFamily = family;
+		CHECK(view.TagsInUse() == family && view.TagAt(150, 100).empty());
+		view.MoveTag("EZY1", 5, 5);		// not drawn yet, so there is nothing to move
+		CHECK(!view.HasMovedTags());
+
+		view.SetTraffic(both);
+		picture.Draw(view);
+		const RECT first = TagBox(view, "EZY1");
+		const RECT other = TagBox(view, "EZY2");
+		CHECK(first.right - first.left > 10 || !ground);
+		CHECK(other.right - other.left > 10 && other.bottom - other.top > 5);
+		CHECK(view.TagAt(5, 195).empty());
+
+		// By as much as asked, in one go or several, wherever it was put to begin with.
+		view.MoveTag("EZY2", -60, 40);
+		view.MoveTag("EZY2", -10, 5);
+		CHECK(view.HasMovedTags());
+		picture.Draw(view);
+		RECT box = TagBox(view, "EZY2");
+		CHECK(Moved(other, box, -70, 45));
+		picture.Draw(view);
+		CHECK(Moved(box, TagBox(view, "EZY2"), 0, 0));
+
+		// The box is where it is drawn.
+		CHECK(!ground || picture.At(box.left + 1, box.top + 1) == blue);
+
+		// It keeps its distance from the aircraft, also when that leaves the map.
+		view.Pan(20, -10);
+		picture.Draw(view);
+		CHECK(Moved(box, TagBox(view, "EZY2"), 20, -10));
+		view.Pan(-20, 10);
+		view.MoveTag("EZY2", -400, 0);
+		view.Pan(500, 0);
+		picture.Draw(view);
+		CHECK(Moved(box, TagBox(view, "EZY2"), 100, 0));
+		view.Pan(-500, 0);
+		view.MoveTag("EZY2", 400, 0);
+
+		// A new position of the aircraft moves it along, and it does not care who else is there.
+		view.SetTraffic(second);
+		picture.Draw(view);
+		CHECK(view.HasMovedTags() && Moved(box, TagBox(view, "EZY2"), 0, 0));
+		CHECK(TagBox(view, "EZY1").right < 0);
+
+		view.tags = false;
+		picture.Draw(view);
+		CHECK(TagBox(view, "EZY2").right < 0);
+		view.tags = true;
+		view.aircraft = false;
+		picture.Draw(view);
+		CHECK(TagBox(view, "EZY2").right < 0);
+		view.aircraft = true;
+
+		view.SetTraffic(both);
+		view.PutTagsBack();
+		CHECK(!view.HasMovedTags());
+		picture.Draw(view);
+		CHECK(Moved(other, TagBox(view, "EZY2"), 0, 0));
+
+		// Forgotten with the aircraft.
+		view.MoveTag("EZY1", 30, 30);
+		CHECK(view.HasMovedTags());
+		view.SetTraffic(second);
+		CHECK(!view.HasMovedTags());
+	}
+
+	// Ground labels get out of the way of one that was put there by hand, which stays.
+	MapView view;
+	view.Resize(301, 201);
+	view.SetScene(scene, MapPosition());
+	view.SetTraffic(both);
+	picture.Draw(view);
+	const RECT first = TagBox(view, "EZY1");
+	const RECT other = TagBox(view, "EZY2");
+	RECT common;
+	CHECK(!IntersectRect(&common, &first, &other));
+	view.MoveTag("EZY2", first.left - other.left, first.top - other.top);
+	picture.Draw(view);
+	const RECT pushed = TagBox(view, "EZY1");
+	const RECT held = TagBox(view, "EZY2");
+	CHECK(Moved(first, held, 0, 0) && !IntersectRect(&common, &pushed, &held));
+
+	// The line ends at the near side of the box, here straight to the left of the aircraft.
+	view.SetTraffic(second);
+	view.PutTagsBack();
+	picture.Draw(view);
+	const RECT alone = TagBox(view, "EZY2");
+	view.MoveTag("EZY2", 100 - alone.right, 100 - (alone.top + alone.bottom) / 2);
+	picture.Draw(view);
+	CHECK(TagBox(view, "EZY2").right == 100);
+	CHECK(picture.At(105, 100) == white && picture.At(140, 100) == white && picture.At(150, 80) != white);
+
+	// The same for a tag, which has no line until it is moved.
+	view.PutTagsBack();
+	view.tagFamily = "NODE";
+	picture.Draw(view);
+	const unsigned int empty = picture.At(120, 100);
+	const RECT tag = TagBox(view, "EZY2");
+	CHECK(tag.left == 150 + 15);
+	view.MoveTag("EZY2", 100 - tag.right, 100 - (tag.top + tag.bottom) / 2);
+	picture.Draw(view);
+	CHECK(TagBox(view, "EZY2").right == 100);
+	const unsigned int line = picture.At(120, 100);
+	CHECK(line != empty && picture.At(103, 100) == line && picture.At(134, 100) == line);
+	CHECK(picture.At(120, 99) == empty && picture.At(120, 101) == empty);
+}
+
 // Several airports, three of them close together, and one without a runway.
 const char kPlaces[] =
 	"[INFO]\r\nTest\r\nTEST_CTR\r\nEGKK\r\nN051.00.00.000\r\nW001.00.00.000\r\n60\r\n36\r\n0\r\n1\r\n"
@@ -1010,6 +1169,7 @@ int main()
 	TestGroundLabels(folder);
 	TestPlaceLabel();
 	TestMapView(folder);
+	TestMoveTags(folder);
 	TestPlaces(folder);
 	TestBookmarks(folder);
 	TestCommands();
