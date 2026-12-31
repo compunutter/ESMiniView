@@ -71,8 +71,12 @@ bool LoadAsr(const std::string& path, AsrFile& asr)
 		else if (key == "PLUGIN")
 		{
 			std::string_view plugin, option, setting;
-			if (SplitThree(value, ':', plugin, option, setting) && IsGroundPlugin(plugin))
+			if (!SplitThree(value, ':', plugin, option, setting))
+				continue;
+			if (IsGroundPlugin(plugin))
 				asr.ground[std::string(option)] = Trim(std::string(setting));
+			else if (plugin == "TopSky plugin")
+				asr.topSky[std::string(option)] = Trim(std::string(setting));
 		}
 		else if (key == "DisplayTypeName")
 			asr.displayType = std::string(value);

@@ -358,6 +358,17 @@ std::shared_ptr<const Scene> BuildScene(const std::string& profilePath, const st
 		scene->note += std::string(scene->note.empty() ? "" : ". ") + "vSMR's settings could not be read, so there are no ground labels";
 	scene->groundOptions = GroundOptions::Of(scene->asr);
 
+	// EuroScope lets a plugin draw only on the display types that the profile lists for it.
+	const std::vector<std::string>& displays = profile.topSkyDisplays;
+	if (std::find(displays.begin(), displays.end(), scene->asr.displayType) != displays.end())
+	{
+		scene->topSky = SharedTopSky(profile.topSky, scene->sector);
+		if (scene->topSky != nullptr)
+			scene->topSkyFilters = scene->topSky->FiltersOf(scene->asr.topSky);
+		else
+			scene->note += std::string(scene->note.empty() ? "" : ". ") + "TopSky's files could not be read, so its maps are not there";
+	}
+
 	if (scene->asr.hasArea)
 	{
 		scene->southWest = scene->ToWorld({ scene->asr.south, scene->asr.west });

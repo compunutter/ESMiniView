@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <ctime>
 
 using namespace ESMiniView;
 
@@ -58,6 +59,11 @@ std::string Restored(std::string text)
 std::string Variable(int number, const char* name)
 {
 	return "Window" + std::to_string(number) + name;
+}
+
+std::string MapsVariable(int number, std::size_t piece)
+{
+	return Variable(number, "Maps") + (piece == 0 ? std::string() : std::to_string(piece + 1));
 }
 
 } // namespace
@@ -168,6 +174,8 @@ void CESMiniViewPlugin::OnTimer(int Counter)
 	if (m_Bookmarks.Refresh())
 		BookmarksChanged();
 
+	RefreshSession();
+
 	// Position updates drive the picture. This catches what they do not announce, such as
 	// aircraft that have gone and changes to a flight plan.
 	RequestTraffic();
@@ -208,6 +216,16 @@ void CESMiniViewPlugin::RefreshTraffic()
 		if (window->WantsTraffic())
 			window->SetTraffic(traffic);
 	m_RefreshTime = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+}
+
+void CESMiniViewPlugin::RefreshSession()
+{
+	if (std::none_of(m_Windows.begin(), m_Windows.end(), [](const std::unique_ptr<MiniWindow>& window) { return window->NeedsSession(); }))
+		return;
+	const Session session = CollectSession(*this);
+	const std::time_t now = std::time(nullptr);
+	for (const auto& window : m_Windows)
+		window->SetSession(session, now);
 }
 
 // EuroScope draws, answers the mouse and talks to the network on the same thread. However
@@ -454,6 +472,11 @@ void CESMiniViewPlugin::SaveSettings(int number, const WindowSettings& settings)
 	SaveValue(Variable(number, "Rotation"), window + " rotation", settings.position.turned ? buffer : "");
 	SaveValue(Variable(number, "Tags"), window + " tags", Stored(settings.tagFamily));
 
+	// There can be more of these than fit in a line, so they go on in "Maps2".
+	const std::vector<std::string> pieces = TextOf(settings.maps);
+	for (std::size_t i = 0; i < pieces.size() || !LoadValue(MapsVariable(number, i)).empty(); ++i)
+		SaveValue(MapsVariable(number, i), window + " TopSky maps", i < pieces.size() ? Stored(pieces[i]) : std::string());
+
 	SaveValue(Variable(number, "Name"), window + " name", Stored(settings.name));
 	SaveValue(Variable(number, "Profile"), window + " profile", Stored(settings.profile));
 	SaveValue(Variable(number, "View"), window + " view", Stored(settings.view));
@@ -512,6 +535,9 @@ WindowSettings CESMiniViewPlugin::LoadSettings(int number)
 		settings.position.rotation = ToDouble(rotation);
 	}
 	settings.tagFamily = Restored(LoadValue(Variable(number, "Tags")));
+	std::string piece;
+	for (std::size_t i = 0; !(piece = LoadValue(MapsVariable(number, i))).empty(); ++i)
+		AddChoices(Restored(piece), settings.maps);
 	settings.name = Restored(LoadValue(Variable(number, "Name")));
 	settings.profile = Restored(LoadValue(Variable(number, "Profile")));
 	settings.view = Restored(LoadValue(Variable(number, "View")));

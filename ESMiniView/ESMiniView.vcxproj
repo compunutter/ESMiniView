@@ -119,6 +119,7 @@
     <ClCompile Include="Symbology.cpp" />
     <ClCompile Include="Tags.cpp" />
     <ClCompile Include="TextField.cpp" />
+    <ClCompile Include="TopSky.cpp" />
     <ClCompile Include="TrafficSource.cpp" />
     <ClCompile Include="Updates.cpp" />
     <ClCompile Include="WindowCommands.cpp" />
@@ -149,6 +150,7 @@
     <ClInclude Include="TextField.hpp" />
     <ClInclude Include="TextLines.hpp" />
     <ClInclude Include="Theme.hpp" />
+    <ClInclude Include="TopSky.hpp" />
     <ClInclude Include="Traffic.hpp" />
     <ClInclude Include="TrafficSource.hpp" />
     <ClInclude Include="Updates.hpp" />

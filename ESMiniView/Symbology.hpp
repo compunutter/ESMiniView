@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -26,6 +27,9 @@ struct SymbolStep
 };
 
 typedef std::vector<SymbolStep> SymbolShape;
+
+// One step of a symbol, such as "LINETO 3 -3". EuroScope separates with blanks, TopSky with colons.
+bool ParseStep(std::string_view text, char separator, SymbolStep& step);
 
 // Extended centreline measurements, in nautical miles from the threshold.
 struct CenterlineSetup

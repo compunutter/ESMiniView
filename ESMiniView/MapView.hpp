@@ -3,6 +3,7 @@
 #include "GroundRenderer.hpp"
 #include "Renderer.hpp"
 
+#include <ctime>
 #include <memory>
 #include <string>
 #include <vector>
@@ -46,6 +47,11 @@ public:
 	const Scene* GetScene() const { return m_Scene.get(); }
 	void SetTraffic(std::shared_ptr<const Traffic> traffic);
 
+	// Decides which of TopSky's maps show. Only views that have some need it. Returns whether the
+	// picture is another one now.
+	bool NeedsSession() const { return m_Scene != nullptr && m_Scene->topSky != nullptr; }
+	bool SetSession(const Session& session, std::time_t now);
+
 	void Resize(int width, int height);
 	void Pan(int dx, int dy);
 	void Zoom(int x, int y, double steps);
@@ -73,6 +79,13 @@ public:
 	bool HasMovedTags() const { return !m_Tags.moved.empty(); }
 	void PutTagsBack() { m_Tags.moved.clear(); }
 
+	// TopSky's maps, by number. One that the user shows or hides stays that way, others follow
+	// TopSky's own rules. The choices hold for every view.
+	bool IsMapShown(std::size_t map) const;
+	void ShowMap(std::size_t map, bool show);
+	const MapChoices& ChosenMaps() const { return m_MapChoices; }
+	void SetChosenMaps(const MapChoices& choices);
+
 	bool aircraft = true;
 	bool tags = true;
 
@@ -92,6 +105,7 @@ private:
 	const GroundProfile* Ground(const std::string& name) const;
 	void Release();
 	void SetRotation(double degrees);
+	bool ChooseMaps();
 
 	std::shared_ptr<const Scene> m_Scene;
 	std::shared_ptr<const Traffic> m_Traffic;
@@ -99,6 +113,10 @@ private:
 	Renderer m_Renderer;
 	GroundRenderer m_GroundRenderer;
 	TagPlaces m_Tags;
+	Session m_Session;
+	std::time_t m_Now = 0;
+	MapChoices m_MapChoices;
+	TopSkyPicture m_TopSky;
 	HBITMAP m_Bitmap = NULL;
 	int m_BitmapWidth = 0;
 	int m_BitmapHeight = 0;

@@ -23,6 +23,8 @@ struct Profile
 	std::string general;
 	std::string tags;
 	std::string ground;		// settings of the vSMR plugin, when the profile loads that
+	std::string topSky;		// folder of the TopSky plugin, when the profile loads that
+	std::vector<std::string> topSkyDisplays;	// the display types it draws on
 	std::vector<ViewReference> views;
 };
 

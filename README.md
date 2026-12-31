@@ -34,7 +34,7 @@ Each window can be moved, resized, collapsed, panned and zoomed. It draws any vi
 | Click anywhere in it | Bring it in front of the other mini windows |
 | Right click | Menu with these and the choices below |
 
-The menu can also reset pan and zoom, choose another view, and turn aircraft and tags on or off.
+The menu can also reset pan and zoom, choose another view, and turn aircraft and tags on or off. For views of a profile with TopSky it has [TopSky's maps](#topsky-maps).
 
 **Rotate** in the menu puts north, east, south or west at the top. A view starts with the rotation saved in it, and **As the view asks** goes back to that. Choosing another view does too.
 
@@ -96,6 +96,22 @@ Where aircraft are close together their labels are spread out around them, so th
 
 These parts of vSMR are not there: runway alerts, acquiring and releasing targets by hand, its own small windows and lists, and separate colours for push, taxi and departure.
 
+## TopSky maps
+
+A view that TopSky draws on in EuroScope has TopSky's maps in a mini window too: airspace bases, extended centrelines, radar gates, reporting points and whatever else the pack has. It also has TopSky's aircraft symbols, in TopSky's colours. In profiles that leave EuroScope's own symbols blank, those are the only sign of where an aircraft is.
+
+There is nothing to set up. The profile says which TopSky folder is in use, and the plugin reads these files in it:
+
+- `TopSkyMaps.txt` and `TopSkyMapsLocal.txt` for the maps
+- `TopSkySymbols.txt` for the symbols
+- `TopSkySettings.txt` and `TopSkySettingsLocal.txt` for the colours and the font, including those that go with your callsign
+
+Maps come and go by TopSky's own rules: the position you are logged in as, who else is online, the arrival and departure runways set in EuroScope, and the time. A view can leave out some parts, such as centrelines or fix names, and that is respected. Some maps show details only when you are zoomed in far enough, as they do in TopSky.
+
+**TopSky maps** in the right-click menu lists all maps by folder, with a tick for each that shows. Click one to show or hide it in this window, whatever TopSky's rules say. The choice stays when the window shows another view. **Those TopSky shows by itself** forgets all choices.
+
+What is ticked or unticked in TopSky's own Maps Window cannot be read. Nor can what TopSky knows about danger areas, NOTAMs and the airspace use plan, so maps that show by those rules have to be switched on by hand.
+
 ## More windows
 
 **New window** in the right-click menu opens another one, ready to choose a view of the same profile. **Windows** in that menu lists them all, hidden ones too, and shows or hides the one you choose. **Remove this window** is for good. The last window can only be hidden.
@@ -120,7 +136,7 @@ Every window has a number, which is in its title bar when there is more than one
 | `.miniview update` | Look for a new version, and open its page in your browser if there is one |
 | `.miniview update off` / `.miniview update on` | Whether to look when EuroScope starts |
 
-The place, size, view, pan, zoom, rotation and tag family of every window are kept with the profile's plug-in settings. EuroScope asks to save those when it closes.
+The place, size, view, pan, zoom, rotation, tag family and chosen TopSky maps of every window are kept with the profile's plug-in settings. EuroScope asks to save those when it closes.
 
 ### How many
 
@@ -132,13 +148,13 @@ What costs time is drawing the aircraft again when they move, which happens on t
 
 EuroScope has no way for a plugin to ask it for another radar picture, so the plugin reads the same files and draws the picture itself: sector lines, regions, labels, free text, airports, runways, fixes, navaids, airways, extended centrelines and rotation, in the colours and fonts of the profile's symbology.
 
-Aircraft come from the running session, with the symbols, history dots, leader lines, altitude filter and tag family the view asks for, unless you choose another family. Ground views use [ground labels](#ground-labels) instead.
+Aircraft come from the running session, with the symbols, history dots, leader lines, altitude filter and tag family the view asks for, unless you choose another family. Where TopSky draws, its symbols go on top. Ground views use [ground labels](#ground-labels) instead.
 
 If a view or profile names a sector file that is not there, the newest one of the same name is used and a line in the `ESMiniView` chat tab says so. This happens when a new AIRAC cycle has been installed but the profiles still name the old one.
 
 ### Differences from a real EuroScope view
 
-- What other plugins draw is not there, such as TopSky maps and menus. vSMR's ground labels are the exception.
+- What other plugins draw is not there, such as TopSky's menus, lists, tags and active danger areas. [TopSky's maps](#topsky-maps) and aircraft symbols and vSMR's ground labels are the exceptions.
 - Tag items supplied by other plugins cannot be read. The callsign and the UK intention code are replaced by EuroScope's callsign and destination. The others are left out.
 - A click on a tag selects the aircraft, whichever item it is on. The items have no functions of their own, and there is no detailed tag.
 - Arrival times in tags are left empty.
@@ -173,7 +189,7 @@ Open [ESMiniView.sln](ESMiniView.sln), choose **Release** and **Win32**, and bui
 
 | Program | Purpose |
 |---|---|
-| `unit_tests` | Checks the file readers, tags, ground labels, projection, places, bookmarks, commands, window placement, background loading and version numbers |
-| `load_pack <folder>` | Loads and draws every view of every profile below a folder, and goes to every airport in its ground views |
+| `unit_tests` | Checks the file readers, tags, ground labels, TopSky maps, projection, places, bookmarks, commands, window placement, background loading and version numbers |
+| `load_pack <folder>` | Loads and draws every view of every profile below a folder, also with all TopSky maps at once, and goes to every airport in its ground views |
 | `render_asr <prf> <asr> <width> <height> <out.bmp> [reference.bmp]` | Draws one view, and compares it with a picture of the same view in EuroScope |
 | `many_windows <folder>` | Measures the memory and drawing time of up to 50 views at once, with 150 aircraft, and of ground labels |

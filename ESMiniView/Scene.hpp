@@ -7,6 +7,7 @@
 #include "Sector.hpp"
 #include "Symbology.hpp"
 #include "Tags.hpp"
+#include "TopSky.hpp"
 
 #include <memory>
 #include <string>
@@ -66,6 +67,8 @@ struct Scene
 	GroundSettings ground;
 	GroundOptions groundOptions;
 	std::shared_ptr<const SectorData> sector;
+	std::shared_ptr<const TopSkyData> topSky;	// null for views that TopSky does not draw on
+	std::vector<bool> topSkyFilters;		// which of its filters let the view show something
 	std::string note;		// something the user should know, such as a substituted file
 
 	std::vector<ScenePolygon> polygons;

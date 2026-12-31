@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <utility>
 
 namespace ESMiniView
 {
@@ -63,6 +64,8 @@ bool LoadProfile(const std::string& path, Profile& profile)
 	const std::string directory = DirectoryOf(profile.path);
 	std::vector<NumberedView> fastKeys;
 	std::vector<NumberedView> recent;
+	std::string topSky;		// "Plugin3", which its other lines start with
+	std::vector<std::pair<std::string, std::string>> displays;	// of all plugins
 
 	LineReader lines(text);
 	std::string_view line;
@@ -76,8 +79,19 @@ bool LoadProfile(const std::string& path, Profile& profile)
 			fastKeys.push_back({ TrailingNumber(key), std::string(value) });
 		else if (section == "RecentFiles")
 			recent.push_back({ TrailingNumber(key), std::string(value) });
-		else if (section == "Plugins" && Lower(FileName(std::string(value))) == "vsmr.dll")
-			profile.ground = DirectoryOf(ResolveReference(directory, std::string(value))) + "\\vSMR_Profiles.json";
+		else if (section == "Plugins")
+		{
+			const std::string file = Lower(FileName(std::string(value)));
+			if (key.find("Display") != std::string_view::npos)
+				displays.emplace_back(key, Trim(std::string(value)));
+			else if (file == "vsmr.dll")
+				profile.ground = DirectoryOf(ResolveReference(directory, std::string(value))) + "\\vSMR_Profiles.json";
+			else if (file == "topsky.dll")
+			{
+				profile.topSky = DirectoryOf(ResolveReference(directory, std::string(value)));
+				topSky = std::string(key);
+			}
+		}
 		else if (section == "Settings")
 		{
 			std::string* target = NULL;
@@ -93,6 +107,10 @@ bool LoadProfile(const std::string& path, Profile& profile)
 				*target = ResolveReference(directory, std::string(value));
 		}
 	}
+
+	for (const auto& display : displays)
+		if (!topSky.empty() && display.first.compare(0, topSky.size() + 7, topSky + "Display") == 0)
+			profile.topSkyDisplays.push_back(display.second);
 
 	// The fast keys are the curated list and keep their key order. Recent files only add
 	// views that have no key.

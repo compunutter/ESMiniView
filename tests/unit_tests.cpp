@@ -15,11 +15,14 @@
 #include "../ESMiniView/Scene.hpp"
 #include "../ESMiniView/SceneLoader.hpp"
 #include "../ESMiniView/Tags.hpp"
+#include "../ESMiniView/TopSky.hpp"
 #include "../ESMiniView/Updates.hpp"
 #include "../ESMiniView/WindowCommands.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -528,6 +531,330 @@ struct Picture
 		return box;
 	}
 };
+
+// 2026-03-04 is a Wednesday.
+std::time_t At(int year, int month, int day, int hour, int minute)
+{
+	std::tm parts = {};
+	parts.tm_year = year - 1900;
+	parts.tm_mon = month - 1;
+	parts.tm_mday = day;
+	parts.tm_hour = hour;
+	parts.tm_min = minute;
+	return _mkgmtime(&parts);
+}
+
+const TopSkyMap* MapNamed(const TopSkyData& data, const std::string& name)
+{
+	for (const TopSkyMap& map : data.maps)
+		if (map.name == name)
+			return &map;
+	return nullptr;
+}
+
+const char kTopSkyMaps[] =
+	"SCTFILEPATH:..\\Sector\\T_*\r\n"
+	"COLORDEF:Sea:1:2:3\r\n"
+	"LINESTYLEDEF:long:solid:-:12,4\r\n"
+	"SYMBOLDEF:VRP\r\nMOVETO:0:-2\r\nLINETO:0:3 //up\r\nARC:0:0:4:0:360\r\n\r\n"
+	"// a comment\r\n"
+	"MAP:Lines //with a remark\r\nFOLDER:Test Maps\r\nCOLOR:Sea\r\nSTYLE:Long:2\r\nLINE:N051.10.00.000:W000.12.00.000:N051.08.00.000:W000.10.00.000:\r\n"
+	"LINE:N051.09.00.000:W000.12.00.000:N051.07.00.000:W000.10.00.000\r\nZOOM:9\r\nLINE:ALPHA:BRAVO\r\nZOOM:5\r\nSTYLE:Dash\r\nLINE:EGKK/26L:ALPHA\r\n"
+	"MAP:Areas\r\nFOLDER:Test Maps\r\nLAYER:-1\r\nACTIVE:1\r\nCOLOR:::Active_Map_Type_6\r\n"
+	"COORD:N051.10.00.000:W000.12.00.000\r\nCOORD:N051.10.00.000:W000.08.00.000 //Mid\r\nCOORD:N051.08.00.000:W000.10.00.000\r\nCOORDPOLY:100\r\n"
+	"COLOR:Sea\r\nCOORDLINE\r\nCOORD:N051.05.00.000:W000.12.00.000\r\nCOORDLINE\r\n"
+	"MAP:Words\r\nCOLOR:Map_Info:Sea\r\nACTIVE:RWY:ARR:EGKK26L:DEP:*\r\nASRDATA:Fixes,Names\r\nSYMBOL:VRP:N051.09.00.000:W000.12.00.000:Hill/Lake:0:-10\r\nSYMBOL:Unknown:BRAVO\r\n"
+	"ASRDATA:*\r\nFONTSIZE:*:1.5\r\nTEXTALIGN:LB\r\nTEXT:ALPHA:FL65:5:6\r\nFONTSIZE:0\r\nTEXT:N051.09.00.000:W000.12.00.000:Two\r\nTEXT:NOWHERE:Lost\r\n"
+	"SCTFILEDATA:GEO\\EGKK Taxi\r\nSCTFILEDATA:FREETEXT\\Bases\r\nSCTFILEDATA:GEO\\Not there\r\n";
+
+const char kTopSkySettings[] =
+	"// colours\r\nSetup_COOPANS=1\r\nColor_Map_Info=10,20,30\r\nColor_Assumed=5,6,7 //mine\r\nColor_Active_Map_Type_6=\r\nMaps_FontSize=12\r\n"
+	"[EGKK_]\r\nColor_Map_Info=40,50,60\r\n[EGKK_F_]\r\nColor_Map_Info=70,80,90\r\n";
+
+void TestTopSkyFiles(const Folder& folder)
+{
+	folder.Write("T/Sector/T.sct", std::string(kSector) + "[RUNWAY]\r\n08R 26L 077 257 N051.08.43.000 W000.12.10.000 N051.09.01.000 W000.10.20.000 EGKK London Gatwick\r\n[FIXES]\r\nALPHA N051.08.00.000 W000.12.00.000\r\nBRAVO N051.09.30.000 W000.11.00.000\r\n[GEO]\r\nEGKK Taxi N051.08.00.000 W000.12.00.000 N051.08.30.000 W000.11.00.000\r\n");
+	folder.Write("T/Sector/T.ese", "[FREETEXT]\r\nN051.08.00.000:W000.11.00.000:Bases:2500'\r\nN051.08.20.000:W000.11.00.000:Bases:3500'\r\nN051.08.20.000:W000.11.00.000:Bases Two:4500'\r\n");
+	folder.Write("T/Plugin/TopSkyMaps.txt", kTopSkyMaps);
+	folder.Write("T/Plugin/TopSkyMapsLocal.txt", "MAP:Mine\r\nCOORD:ALPHA\r\nCOORD:BRAVO\r\nCOORD:EGKK\r\nCOORDPOLY:E5\r\nLINE:ALPHA:BRAVO\r\n");
+	folder.Write("T/Plugin/TopSkySettings.txt", kTopSkySettings);
+	folder.Write("T/Plugin/TopSkySymbols.txt", "SYMBOL:PRIMARY\r\nMOVETO:0:0\r\n\r\nSYMBOL:DAPS\r\nPOLYGON:-4:-4:-4:4:4:4:4:-4\r\nSYMBOL:DAPS_SPI\r\nELLIPSE:0:0:9\r\n");
+	const std::shared_ptr<const SectorData> sector = SharedSector(folder.At("T/Sector/T.sct"));
+	CHECK(sector != nullptr);
+	if (sector == nullptr)
+		return;
+	const std::shared_ptr<const TopSkyData> data = SharedTopSky(folder.At("T/Plugin"), sector);
+	CHECK(data != nullptr && data->maps.size() == 4 && data->shapes.size() == 2);
+	if (data == nullptr || data->maps.size() != 4)
+		return;
+	CHECK(SharedTopSky(folder.At("T\\Plugin"), sector) == data);	// one copy for all windows
+	CHECK(SharedTopSky(folder.At("T/Nothing"), sector) == nullptr);
+
+	const TopSkyMap& lines = data->maps[0];
+	CHECK(lines.name == "Lines" && lines.folder == "Test Maps" && lines.active.empty());
+	CHECK(lines.drawings.size() == 3);
+	if (lines.drawings.size() == 3)
+	{
+		CHECK(lines.drawings[0].counts.size() == 2 && lines.drawings[0].points.size() == 4);
+		const MapLook& dashed = data->looks[lines.drawings[0].look];
+		CHECK(dashed.dashes.size() == 2 && dashed.dashes[0] == 12 && dashed.width == 2 && dashed.zoom == 0.0);
+		// What is under a higher zoom stays under it.
+		CHECK(data->looks[lines.drawings[1].look].zoom == 9.0 && data->looks[lines.drawings[2].look].zoom == 9.0);
+		CHECK(data->looks[lines.drawings[2].look].style == PS_DASH && data->looks[lines.drawings[2].look].dashes.empty());
+		CHECK(Near(lines.drawings[1].points[1].lat, 51.0 + 9.5 / 60.0));
+		CHECK(Near(lines.drawings[2].points[0].lat, 51.0 + 9.0 / 60.0 + 1.0 / 3600.0));
+	}
+
+	const TopSkyMap& areas = data->maps[1];
+	CHECK(areas.layer == -1 && areas.drawings.size() == 2);
+	if (areas.drawings.size() == 2)
+	{
+		// Named only as what is behind the fill, a colour is for all of it.
+		const MapLook& mask = data->looks[areas.drawings[0].look];
+		CHECK(areas.drawings[0].kind == MapDrawing::Kind::Area && areas.drawings[0].points.size() == 3);
+		CHECK(mask.fill == mask.back && mask.line == mask.back);
+		// The points serve for a line as well. One more point starts anew, and is no line.
+		CHECK(areas.drawings[1].kind == MapDrawing::Kind::Lines && areas.drawings[1].counts.size() == 1);
+	}
+
+	const TopSkyMap& words = data->maps[2];
+	CHECK(words.folder == "AUTO" && words.drawings.size() == 7);
+	if (words.drawings.size() == 7)
+	{
+		const MapDrawing& symbol = words.drawings[0];
+		CHECK(symbol.kind == MapDrawing::Kind::Symbol && symbol.text == "Hill/Lake" && symbol.dy == -10 && data->shapes[symbol.shape].size() == 3);
+		CHECK(data->looks[symbol.look].filter == 0 && data->filters[0].size() == 2);
+		CHECK(data->shapes[words.drawings[1].shape].empty());
+		const MapLook& big = data->looks[words.drawings[2].look];
+		CHECK(words.drawings[2].text == "FL65" && words.drawings[2].dx == 5 && big.fontSize == 18 && big.column == 0 && big.row == 2 && big.filter == -1);
+		CHECK(words.drawings[3].text == "Two" && data->looks[words.drawings[3].look].fontSize == 12);
+		CHECK(words.drawings[4].kind == MapDrawing::Kind::Lines && words.drawings[4].points.size() == 2);
+		CHECK(words.drawings[5].text == "2500'" && words.drawings[6].text == "3500'");
+	}
+	CHECK(data->maps[3].folder == "LMAPS");
+	// An area in a map that names no colour, in the colour TopSky starts with.
+	CHECK(data->maps[3].drawings.size() == 2);
+	if (data->maps[3].drawings.size() == 2)
+	{
+		const MapLook& plain = data->looks[data->maps[3].drawings[0].look];
+		CHECK(plain.fill == plain.line && plain.line >= 0 && data->colors[plain.fill] == "Active_Map" && data->maps[3].drawings[0].percent == 25);
+	}
+
+	// Colours: the maps file, then the settings, of which some are for a login, then TopSky's own.
+	const auto color = [&](const char* name, const char* callsign)
+	{
+		const std::size_t number = std::find(data->colors.begin(), data->colors.end(), name) - data->colors.begin();
+		return number < data->colors.size() ? data->Colors(callsign)[number] : kNoColor;
+	};
+	CHECK(color("Sea", "") == RGB(1, 2, 3));
+	CHECK(color("Map_Info", "") == RGB(10, 20, 30) && color("Map_Info", "EGLL_APP") == RGB(10, 20, 30));
+	CHECK(color("Map_Info", "EGKK_APP") == RGB(40, 50, 60) && color("Map_Info", "EGKK_F_APP") == RGB(70, 80, 90));
+	CHECK(color("Active_Map_Type_6", "") == RGB(114, 69, 58));
+	CHECK(color("Active_Map", "") == RGB(198, 174, 58));
+
+	// What a view shows of it.
+	typedef std::vector<bool> Shown;
+	CHECK(data->FiltersOf({}) == Shown{ true });
+	CHECK(data->FiltersOf({ { "HideMapData", "NERC,Names" } }) == Shown{ false } && data->FiltersOf({ { "HideMapData", "NERC" } }) == Shown{ true });
+	CHECK(data->FiltersOf({ { "ShowMapData", "Fixes" } }) == Shown{ true } && data->FiltersOf({ { "ShowMapData", "NERC" } }) == Shown{ false });
+	CHECK(data->FiltersOf({ { "ShowMapData", "Fixes" }, { "HideMapData", "Names" } }) == Shown{ false });
+
+	// Aircraft.
+	Target target;
+	target.secondary = target.primary = target.modeS = target.correlated = true;
+	target.rules = "I";
+	target.state = TargetState::Assumed;
+	const SymbolShape* symbol = data->SymbolOf(target);
+	CHECK(symbol != nullptr && symbol->size() == 1 && (*symbol)[0].kind == SymbolStep::Polygon && TrackColorOf(target) == TrackColor::Assumed);
+	target.ident = true;
+	symbol = data->SymbolOf(target);
+	CHECK(symbol != nullptr && (*symbol)[0].kind == SymbolStep::Arc && (*symbol)[0].values[2] == 9);
+	target.secondary = false;
+	CHECK(data->SymbolOf(target) == nullptr);	// there, but blank
+	target.state = TargetState::Coordinated;
+	CHECK(TrackColorOf(target) == TrackColor::Coordination);
+	target.rules = "V";
+	CHECK(TrackColorOf(target) == TrackColor::Unconcerned);
+	const TopSkyPicture picture = PictureOf(*data, Session(), At(2026, 3, 4, 12, 0), MapChoices());
+	CHECK(picture.tracks.size() == 5 && picture.tracks[3] == RGB(5, 6, 7) && picture.tracks[0] == kNoColor);
+}
+
+// Every map in the text by the name "M" plus a number, and whether it is active.
+std::string Active(const Folder& folder, const std::string& conditions, const Session& session, std::time_t now)
+{
+	const std::shared_ptr<const TopSkyData> data = LoadTopSky(DirectoryOf(folder.Write("C/TopSkyMaps.txt", conditions)), nullptr);
+	std::string active;
+	for (const TopSkyMap& map : data->maps)
+		active += map.IsActive(session, now) ? map.name : "";
+	return active;
+}
+
+void TestTopSkyConditions(const Folder& folder)
+{
+	Session session;
+	const std::time_t wednesday = At(2026, 3, 4, 12, 0);
+
+	// Schedules. The day counts on which a window starts.
+	const std::string days = "MAP:a\nACTIVE:0101:1231:3:0900:1700\nMAP:b\nACTIVE:0101:1231:4:0900:1700\nMAP:c\nACTIVE:0101:1231:3:1700:0900\nMAP:d\nACTIVE:0101:1231:67:0000:0000\n"
+		"MAP:e\nACTIVE:1026:0328:1234567:0000:2359\nMAP:f\nACTIVE:0329:1025:1234567:0000:2359\nMAP:g\nACTIVE:260304:260304:0:1130:1230\nMAP:h\nACTIVE:0303:0304:0:1300:1200\n";
+	CHECK(Active(folder, days, session, wednesday) == "aeg");
+	CHECK(Active(folder, days, session, At(2026, 3, 4, 17, 0)) == "ce");
+	CHECK(Active(folder, days, session, At(2026, 3, 5, 8, 59)) == "ce");
+	CHECK(Active(folder, days, session, At(2026, 3, 5, 9, 0)) == "be");
+	CHECK(Active(folder, days, session, At(2026, 3, 7, 0, 0)) == "de");
+	CHECK(Active(folder, days, session, At(2026, 3, 8, 23, 59)) == "de");
+	CHECK(Active(folder, days, session, At(2026, 3, 3, 13, 0)) == "eh");
+	CHECK(Active(folder, days, session, At(2026, 7, 1, 8, 0)) == "f");
+	CHECK(Active(folder, days, session, At(2027, 3, 4, 12, 0)) == "be");	// a Thursday, and another year
+
+	// Runways: all that are listed, and none of those listed after them.
+	session.arrivals = { "EGLL27R", "EGKK26L" };
+	session.departures = { "EGLL27L" };
+	CHECK(Active(folder, "MAP:a\nACTIVE:RWY:ARR:EGKK26L:DEP:*\nMAP:b\nACTIVE:RWY:ARR:EGKK08R:DEP:*\nMAP:c\nACTIVE:RWY:ARR:EGLL27R,EGKK26L:DEP:EGLL27L\nMAP:d\nACTIVE:RWY:ARR:EGLL27R,EGSS22:DEP:*\n"
+		"MAP:e\nACTIVE:RWY:ARR:*:EGKK26L:DEP:*\nMAP:f\nACTIVE:RWY:ARR:*:EGSS22:DEP:*:EGSS22\nMAP:g\nACTIVE:RWY:ARR:EGLL09L|EGLL27R:DEP:*\n", session, wednesday) == "acfg");
+
+	// Positions: mine, not mine, online, not online.
+	session.position = "LS";
+	session.online = { "LD", "LS", "TC" };
+	CHECK(Active(folder, "MAP:a\nACTIVE:ID:L,LS:*:*:*\nMAP:b\nACTIVE:ID:LD:*:*:*\nMAP:c\nACTIVE:ID:LS:*:*:TC,TCS\nMAP:d\nACTIVE:ID:LS:*:LD,TC:TCS\nMAP:e\nACTIVE:ID:*:LS:*:*\n"
+		"MAP:f\nACTIVE:ID:*:*:LD,TCS:*\nMAP:g\nACTIVE:ID:LS\n", session, wednesday) == "adg");
+	CHECK(Active(folder, "MAP:a\nACTIVE:ID:LS:*:*:*\nMAP:b\nACTIVE:ID:*:*:*:*\n", Session(), wednesday) == "b");
+
+	// One line will do, but only with those added to it.
+	CHECK(Active(folder, "MAP:a\nACTIVE:ID:X:*:*:*\nACTIVE:ID:LS:*:*:*\nMAP:b\nACTIVE:ID:LS:*:*:*\nAND_ACTIVE:RWY:ARR:EGSS22:DEP:*\nMAP:c\nACTIVE:ID:LS:*:*:*\nAND_ACTIVE:RWY:ARR:EGSS22:DEP:*\nACTIVE:1\n"
+		"MAP:d\nACTIVE:ID:X:*:*:*\nAND_ACTIVE:1\nMAP:e\nACTIVE:1\nACTIVE:ID:X:*:*:*\nAND_ACTIVE:1\nMAP:f\nCOLOR:Sea\n", session, wednesday) == "ace");
+
+	// What only TopSky knows counts as not so.
+	CHECK(Active(folder, "MAP:a\nACTIVE:AREA:EGD514\nMAP:b\nACTIVE:AREA:*:EGD514\nMAP:c\nACTIVE:AUP:EGD012\nMAP:d\nACTIVE:NOTAM:EGKK:closed\n", session, wednesday) == "b");
+
+	// The choices, and how they are kept.
+	const std::shared_ptr<const TopSkyData> data = LoadTopSky(DirectoryOf(folder.Write("C/TopSkyMaps.txt",
+		"MAP:On\nACTIVE:1\nMAP:Under\nLAYER:-1\nACTIVE:1\nMAP:Off\nFOLDER:X/Y\nMAP:Later\nACTIVE:RWY:ARR:EGSS22:DEP:*\n")), nullptr);
+	typedef std::vector<std::size_t> Numbers;
+	CHECK(PictureOf(*data, session, wednesday, MapChoices()).maps == (Numbers{ 1, 0 }));
+	CHECK(PictureOf(*data, session, wednesday, { { "X/Y\\Off", true }, { "AUTO\\On", false } }).maps == (Numbers{ 1, 2 }));
+
+	MapChoices many, back;
+	for (int i = 0; i < 60; ++i)
+		many["Extended Centrelines\\EG" + std::to_string(i) + " + 27"] = i % 3 != 0;
+	const std::vector<std::string> pieces = TextOf(many);
+	CHECK(pieces.size() > 2 && std::all_of(pieces.begin(), pieces.end(), [](const std::string& piece) { return piece.size() <= 401; }));
+	for (const std::string& piece : pieces)
+		AddChoices(piece, back);
+	CHECK(back == many);
+	CHECK(TextOf(MapChoices()).empty());
+	AddChoices(";nonsense;+;", back);
+	CHECK(back == many);
+}
+
+// The maps in a window: only for the display types of the plugin, switched by the session and
+// by hand.
+void TestTopSkyWindow(const Folder& folder)
+{
+	folder.Write("W/Sector/T.sct", kSector);
+	folder.Write("W/Plugin/TopSky.dll", "x");
+	folder.Write("W/Symbology.txt", "Datablock:non concerned:255:3.5:0:0:7\r\n");	// and no aircraft symbols
+	folder.Write("W/Plugin/TopSkySymbols.txt", "SYMBOL:DAPS\r\nPOLYGON:-4:-4:-4:4:4:4:4:-4\r\n");
+	folder.Write("W/Plugin/TopSkySettings.txt", "Color_Unconcerned=0,0,254\r\nColor_Map_1=0,250,0\r\nColor_Map_2=250,0,250\r\n[EGKK_]\r\nColor_Map_1=0,240,0\r\n");
+	const std::string triangle = "COORD:N051.09.18.000:W000.11.40.000\r\nCOORD:N051.09.18.000:W000.11.00.000\r\nCOORD:N051.08.42.000:W000.11.00.000\r\n";
+	folder.Write("W/Plugin/TopSkyMaps.txt", "MAP:Runway\r\nCOLOR:Map_1\r\nACTIVE:RWY:ARR:EGKK26L:DEP:*\r\n" + triangle + "COORDPOLY:100\r\n"
+		"MAP:By hand\r\nFOLDER:Mine\r\nCOLOR:Map_2\r\nASRDATA:Names\r\n" + triangle + "COORDPOLY:50\r\n"
+		"MAP:Close\r\nFOLDER:Mine\r\nCOLOR:Map_2\r\nZOOM:200\r\n" + triangle + "COORDPOLY:100\r\n"
+		"MAP:Twice\r\nACTIVE:RWY:ARR:EGSS22:DEP:*\r\nMAP:Twice\r\nACTIVE:1\r\n");
+	const std::string profile = folder.Write("W/Test/Test.prf", "Settings\tsector\t\\..\\Sector\\T.sct\r\nSettings\tSettingsfileSYMBOLOGY\t\\..\\Symbology.txt\r\n"
+		"Plugins\tPlugin1\t\\..\\Plugin\\Other.dll\r\nPlugins\tPlugin1Display0\tOther display\r\nPlugins\tPlugin12\t\\..\\Plugin\\TopSky.dll\r\nPlugins\tPlugin12Display0\tStandard ES radar screen\r\n");
+	Profile read;
+	CHECK(LoadProfile(profile, read) && SamePath(read.topSky, folder.At("W/Plugin")) && read.topSkyDisplays == std::vector<std::string>(1, "Standard ES radar screen"));
+
+	const std::string area = "WINDOWAREA:51.140000:-0.200000:51.160000:-0.180000\r\nSHOWSB:1\r\n";
+	const std::string radar = folder.Write("W/ASR/Radar.asr", "DisplayTypeName:Standard ES radar screen\r\n" + area);
+	const std::string hiding = folder.Write("W/ASR/Hiding.asr", "DisplayTypeName:Standard ES radar screen\r\n" + area + "PLUGIN:TopSky plugin:HideMapData:Names\r\n");
+	const std::string other = folder.Write("W/ASR/Other.asr", "DisplayTypeName:Other display\r\n" + area);
+	std::string failure;
+	const std::shared_ptr<const Scene> scene = BuildScene(profile, radar, failure);
+	CHECK(scene != nullptr && scene->topSky != nullptr && scene->topSky->maps.size() == 5);
+	if (scene == nullptr || scene->topSky == nullptr || scene->topSky->maps.size() != 5)
+		return;
+
+	MapView view;
+	Picture picture;
+	const std::time_t now = At(2026, 3, 4, 12, 0);
+	const unsigned int green = 0x00FA00, purple = 0xFA00FA, blue = 0x0000FE;
+	const auto has = [&](unsigned int color) { return !IsRectEmpty(&(picture.Draw(view), picture.Find(color))); };
+	view.Resize(301, 201);
+	CHECK(!view.NeedsSession());
+	view.SetScene(BuildScene(profile, other, failure), MapPosition());
+	CHECK(!view.NeedsSession() && !view.IsMapShown(0));
+	view.SetScene(scene, MapPosition());
+	CHECK(view.NeedsSession() && !has(green) && !has(purple));
+
+	// The runway comes into use, and the user logs in.
+	Session session;
+	session.arrivals = { "EGKK26L" };
+	CHECK(view.SetSession(session, now) && view.IsMapShown(0) && has(green));
+	CHECK(!view.SetSession(session, now + 60));
+	const unsigned int inside = picture.At(180, 68);
+	CHECK(inside == green);
+	session.callsign = "EGKK_APP";
+	CHECK(view.SetSession(session, now + 61) && !has(green) && has(0x00F000));
+
+	// By hand. Half of an area lets half of what is below through.
+	view.ShowMap(1, true);
+	CHECK(view.IsMapShown(1) && view.ChosenMaps().size() == 1 && has(purple) && has(0x00F000));
+	int through = 0;
+	for (int y = 64; y < 72; ++y)
+		for (int x = 176; x < 184; ++x)
+			through += picture.At(x, y) == 0x00F000 ? 1 : 0;
+	CHECK(through == 32);
+	view.ShowMap(1, false);
+	CHECK(view.ChosenMaps().empty() && !has(purple));	// as TopSky would have it
+	view.ShowMap(0, false);
+	CHECK(view.ChosenMaps().size() == 1 && !has(0x00F000));
+	const MapChoices kept = view.ChosenMaps();
+	view.SetChosenMaps(MapChoices());
+	CHECK(has(0x00F000));
+
+	// Two of one name go together, whichever of them is the one that is on.
+	CHECK(view.IsMapShown(3) && view.IsMapShown(4));
+	view.ShowMap(3, false);
+	CHECK(!view.IsMapShown(3) && !view.IsMapShown(4) && view.ChosenMaps().size() == 1);
+	view.ShowMap(3, true);
+	CHECK(view.IsMapShown(4) && view.ChosenMaps().empty());
+
+	// Too far out for the last one, which is at 200 pixels per mile. This is about 160.
+	view.SetChosenMaps(kept);
+	view.ShowMap(2, true);
+	CHECK(view.IsMapShown(2) && !has(purple));
+	view.Zoom(150, 100, 3.0);
+	CHECK(has(purple));
+
+	// The choices last from view to view, but this one never shows that part.
+	view.SetScene(BuildScene(profile, hiding, failure), MapPosition());
+	view.ShowMap(2, false);
+	view.ShowMap(1, true);
+	CHECK(view.IsMapShown(1) && !view.IsMapShown(0) && !has(purple));
+
+	// EuroScope's symbols are blank here, and TopSky's are not.
+	const std::shared_ptr<Traffic> traffic = std::make_shared<Traffic>();
+	Target target;
+	target.callsign = "ABC123";
+	target.position = { 51.15, -0.19 };
+	target.secondary = target.modeS = target.correlated = target.modeC = true;
+	traffic->targets.push_back(target);
+	view.tags = false;
+	view.SetTraffic(traffic);
+	CHECK(has(blue));
+	const RECT box = picture.Find(blue);
+	CHECK(box.right - box.left == 9 && box.bottom - box.top == 9 && box.left + 4 == 150 && box.top + 4 == 100);
+	view.SetScene(BuildScene(profile, other, failure), MapPosition());
+	view.SetTraffic(traffic);
+	CHECK(!has(blue));
+
+	// Without its files the view still shows, with a note.
+	const std::string gone = folder.Write("W/Test/Gone.prf", "Settings\tsector\t\\..\\Sector\\T.sct\r\nPlugins\tPlugin0\t\\..\\Nowhere\\TopSky.dll\r\nPlugins\tPlugin0Display0\tStandard ES radar screen\r\n");
+	const std::shared_ptr<const Scene> without = BuildScene(gone, radar, failure);
+	CHECK(without != nullptr && without->topSky == nullptr && without->note.find("TopSky") != std::string::npos);
+}
 
 void TestMapView(const Folder& folder)
 {
@@ -1168,6 +1495,9 @@ int main()
 	TestJson();
 	TestGroundLabels(folder);
 	TestPlaceLabel();
+	TestTopSkyFiles(folder);
+	TestTopSkyConditions(folder);
+	TestTopSkyWindow(folder);
 	TestMapView(folder);
 	TestMoveTags(folder);
 	TestPlaces(folder);

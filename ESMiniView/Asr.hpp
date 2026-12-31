@@ -35,6 +35,7 @@ struct AsrFile
 	bool showStandby = false;
 	int historyDots = 0;
 	std::map<std::string, std::string> ground;	// what the vSMR plugin saved in the view
+	std::map<std::string, std::string> topSky;	// what the TopSky plugin saved there
 
 	std::vector<AsrItem> items;
 };

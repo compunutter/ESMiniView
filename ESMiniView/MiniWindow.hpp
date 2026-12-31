@@ -13,6 +13,7 @@
 #endif
 #include <windows.h>
 
+#include <ctime>
 #include <memory>
 #include <string>
 #include <vector>
@@ -31,6 +32,7 @@ public:
 	virtual void RemoveWindow(MiniWindow& window) = 0;		// it is hidden now and deleted later
 	virtual std::string ActiveProfile() = 0;	// the profile EuroScope is running, or empty
 	virtual void RefreshTraffic() = 0;			// hand every window a new snapshot
+	virtual void RefreshSession() = 0;			// the same for what decides which of TopSky's maps show
 	virtual UINT TrafficDelay() = 0;			// ms to gather updates before the next one
 	virtual void SelectAircraft(const std::string& callsign) = 0;	// in EuroScope
 	virtual void SettingsChanged() = 0;			// something in Settings() is different now
@@ -54,6 +56,7 @@ struct WindowSettings
 	bool aircraft = true;
 	bool tags = true;
 	std::string tagFamily;				// instead of the one the view asks for, or empty
+	MapChoices maps;					// of TopSky, that do not follow its rules
 	bool buttons = true;				// the row with the bookmarks
 };
 
@@ -93,6 +96,8 @@ public:
 	TrafficNeeds Needs() const { return m_Map.Needs(); }
 	void SetTraffic(std::shared_ptr<const Traffic> traffic);
 	void RequestTraffic();
+	bool NeedsSession() const { return m_Map.NeedsSession(); }
+	void SetSession(const Session& session, std::time_t now);
 
 private:
 	enum class Page { Profiles, Views, Loading, Failed, Places, Map };
@@ -178,6 +183,7 @@ private:
 	void ShowMenu(POINT point);
 	HMENU RotationMenu() const;
 	HMENU TagsMenu(const std::vector<std::string>& families) const;
+	HMENU MapsMenu() const;
 	bool HasMap();
 
 	void Changed();

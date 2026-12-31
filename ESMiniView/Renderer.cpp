@@ -67,11 +67,29 @@ POINT PlaceText(const WorldPoint& anchor, const SIZE& size, int lead, int align)
 	return at;
 }
 
+// A pattern in which this part of the pixels are 0, for a brush. They are spread by the usual
+// matrix for that, in which each number is put as far as possible from the ones before it.
+HBITMAP Dots(int percent)
+{
+	static const int order[8][8] = {
+		{ 0, 32, 8, 40, 2, 34, 10, 42 }, { 48, 16, 56, 24, 50, 18, 58, 26 },
+		{ 12, 44, 4, 36, 14, 46, 6, 38 }, { 60, 28, 52, 20, 62, 30, 54, 22 },
+		{ 3, 35, 11, 43, 1, 33, 9, 41 }, { 51, 19, 59, 27, 49, 17, 57, 25 },
+		{ 15, 47, 7, 39, 13, 45, 5, 37 }, { 63, 31, 55, 23, 61, 29, 53, 21 } };
+	WORD rows[8] = {};
+	for (int y = 0; y < 8; ++y)
+		for (int x = 0; x < 8; ++x)
+			if (order[y][x] * 100 >= percent * 64)
+				rows[y] |= static_cast<WORD>(0x80 >> x);
+	return CreateBitmap(8, 8, 1, 1, rows);
+}
+
 const char* StateStyle(TargetState state)
 {
 	switch (state)
 	{
-	case TargetState::Notified: return "Datablock:notified";
+	case TargetState::Notified:
+	case TargetState::Coordinated: return "Datablock:notified";
 	case TargetState::TransferToMe: return "Datablock:transfer to me initiated";
 	case TargetState::TransferFromMe:
 	case TargetState::Assumed: return "Datablock:assumed";
@@ -135,25 +153,24 @@ int Renderer::FontHeight(double size)
 	return std::max(1, static_cast<int>(size * 96.0 / 25.4 + 1e-6));
 }
 
-HFONT Renderer::Font(const char* face, double size)
+HFONT Renderer::Font(const std::string& face, int height, int weight, bool italic)
 {
-	const int height = FontHeight(size);
-	HFONT& font = m_Fonts[std::make_pair(std::string(face), height)];
+	HFONT& font = m_Fonts[std::make_tuple(face, height, weight, italic)];
 	if (font == NULL)
-		font = CreateFontA(height, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, ANSI_CHARSET,
-			OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, face);
+		font = CreateFontA(height, 0, 0, 0, weight, italic, FALSE, FALSE, ANSI_CHARSET,
+			OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, face.c_str());
 	return font;
 }
 
 // EuroScope labels the map in Arial but writes tags in the font it brings along.
 HFONT Renderer::MapFont(double size)
 {
-	return Font("Arial", size);
+	return Font("Arial", FontHeight(size));
 }
 
 HFONT Renderer::TagFont(double size)
 {
-	return Font("EuroScope", size);
+	return Font("EuroScope", FontHeight(size));
 }
 
 void Renderer::DrawPolygons(HDC dc, const Scene& scene, const Projection& projection)
@@ -270,7 +287,7 @@ void Renderer::DrawTexts(HDC dc, const Scene& scene, const Projection& projectio
 	SelectObject(dc, oldFont);
 }
 
-void Renderer::DrawMap(HDC dc, const Scene& scene, const Projection& projection)
+void Renderer::DrawMap(HDC dc, const Scene& scene, const Projection& projection, const TopSkyPicture& topSky)
 {
 	const RECT bounds = Bounds(projection);
 	const HBRUSH background = CreateSolidBrush(scene.symbology.Get("Sector:inactive sector background").color);
@@ -310,9 +327,138 @@ void Renderer::DrawMap(HDC dc, const Scene& scene, const Projection& projection)
 		DeleteObject(pen);
 
 	DrawTexts(dc, scene, projection);
+	DrawTopSky(dc, scene, projection, topSky);
 }
 
-void Renderer::DrawTraffic(HDC dc, const Scene& scene, const Projection& projection, const Traffic& traffic, const TagFamily* tags, TagPlaces& places)
+// ---- TopSky ----------------------------------------------------------------------------
+
+void Renderer::DrawTopSky(HDC dc, const Scene& scene, const Projection& projection, const TopSkyPicture& topSky)
+{
+	if (scene.topSky == nullptr)
+		return;
+	const TopSkyData& data = *scene.topSky;
+	const RECT bounds = Bounds(projection);
+	const Selected font(dc, GetStockObject(SYSTEM_FONT), false);	// puts back what was there
+	for (const std::size_t map : topSky.maps)
+	{
+		for (const MapDrawing& drawing : data.maps[map].drawings)
+		{
+			const MapLook& look = data.looks[drawing.look];
+			if (projection.scale < look.zoom || (look.filter >= 0 && !scene.topSkyFilters[look.filter]))
+				continue;
+
+			// GDI takes a pen of its own pattern as a list of lengths, and only for one of this kind.
+			const Color color = topSky.colors[look.line];
+			const LOGBRUSH solid = { BS_SOLID, color, 0 };
+			const HPEN made = look.dashes.empty()
+				? CreatePen(look.style, look.style == PS_SOLID ? look.width : 1, color)
+				: ExtCreatePen(PS_GEOMETRIC | PS_USERSTYLE | PS_ENDCAP_FLAT, look.width, &solid, static_cast<DWORD>(look.dashes.size()), look.dashes.data());
+			const Selected pen(dc, made, true);
+			const Selected brush(dc, GetStockObject(NULL_BRUSH), false);
+			if (drawing.kind == MapDrawing::Kind::Lines)
+				DrawMapLines(dc, scene, projection, drawing);
+			else if (drawing.kind == MapDrawing::Kind::Area)
+				DrawMapArea(dc, scene, projection, drawing, topSky);
+			else
+			{
+				const Pixel at = projection.ToPixel(scene.ToWorld(drawing.points[0]));
+				if (!Visible(bounds, at.x - 200, at.y - 200, at.x + 200, at.y + 200))
+					continue;
+				if (drawing.kind == MapDrawing::Kind::Symbol)
+					DrawShape(dc, data.shapes[drawing.shape], at.x, at.y, color);
+				SetTextColor(dc, color);
+				if (!drawing.text.empty())
+					DrawMapText(dc, scene, at, drawing);
+			}
+		}
+	}
+}
+
+void Renderer::DrawMapLines(HDC dc, const Scene& scene, const Projection& projection, const MapDrawing& drawing)
+{
+	const RECT bounds = Bounds(projection);
+	m_Points.clear();
+	m_Counts.clear();
+	std::size_t next = 0;
+	for (const std::size_t count : drawing.counts)
+	{
+		const std::size_t first = m_Points.size();
+		RECT box = { LONG_MAX, LONG_MAX, LONG_MIN, LONG_MIN };
+		for (std::size_t i = 0; i < count; ++i)
+		{
+			const Pixel at = projection.ToPixel(scene.ToWorld(drawing.points[next++]));
+			m_Points.push_back({ at.x, at.y });
+			box = { std::min(box.left, at.x), std::min(box.top, at.y), std::max(box.right, at.x), std::max(box.bottom, at.y) };
+		}
+		if (Visible(bounds, box.left, box.top, box.right, box.bottom))
+			m_Counts.push_back(static_cast<DWORD>(count));
+		else
+			m_Points.resize(first);
+	}
+	if (!m_Counts.empty())
+		PolyPolyline(dc, m_Points.data(), m_Counts.data(), static_cast<DWORD>(m_Counts.size()));
+}
+
+// The outline is in the pen that is selected.
+void Renderer::DrawMapArea(HDC dc, const Scene& scene, const Projection& projection, const MapDrawing& drawing, const TopSkyPicture& topSky)
+{
+	m_Points.clear();
+	RECT box = { LONG_MAX, LONG_MAX, LONG_MIN, LONG_MIN };
+	for (const GeoPoint& point : drawing.points)
+	{
+		const Pixel at = projection.ToPixel(scene.ToWorld(point));
+		m_Points.push_back({ at.x, at.y });
+		box = { std::min(box.left, at.x), std::min(box.top, at.y), std::max(box.right, at.x), std::max(box.bottom, at.y) };
+	}
+	if (!Visible(Bounds(projection), box.left, box.top, box.right, box.bottom))
+		return;
+
+	const MapLook& look = scene.topSky->looks[drawing.look];
+	const int count = static_cast<int>(m_Points.size());
+	const auto fill = [&](HBRUSH brush)
+	{
+		const Selected noPen(dc, GetStockObject(NULL_PEN), false);
+		const Selected chosen(dc, brush, true);
+		::Polygon(dc, m_Points.data(), count);
+	};
+	if (look.back >= 0 && drawing.percent < 100)
+		fill(CreateSolidBrush(topSky.colors[look.back]));
+	if (drawing.percent >= 100)
+		fill(CreateSolidBrush(topSky.colors[look.fill]));
+	else if (drawing.percent > 0)
+	{
+		// Part of the pixels, evenly spread. First these are made black, and then coloured.
+		const HBITMAP dots = Dots(drawing.percent);
+		const COLORREF oldText = SetTextColor(dc, RGB(0, 0, 0));
+		const COLORREF oldBack = SetBkColor(dc, RGB(255, 255, 255));
+		const int oldMode = SetROP2(dc, R2_MASKPEN);
+		fill(CreatePatternBrush(dots));
+		SetTextColor(dc, topSky.colors[look.fill]);
+		SetBkColor(dc, RGB(0, 0, 0));
+		SetROP2(dc, R2_MERGEPEN);
+		fill(CreatePatternBrush(dots));
+		SetROP2(dc, oldMode);
+		SetBkColor(dc, oldBack);
+		SetTextColor(dc, oldText);
+		DeleteObject(dots);
+	}
+	::Polygon(dc, m_Points.data(), count);
+}
+
+void Renderer::DrawMapText(HDC dc, const Scene& scene, const Pixel& at, const MapDrawing& drawing)
+{
+	const MapLook& look = scene.topSky->looks[drawing.look];
+	SelectObject(dc, Font(scene.topSky->font, -look.fontSize, look.fontWeight, look.italic));
+	SIZE size;
+	const int length = static_cast<int>(drawing.text.size());
+	GetTextExtentPoint32A(dc, drawing.text.c_str(), length, &size);
+	TextOutA(dc, at.x + drawing.dx - size.cx * look.column / 2, at.y + drawing.dy - size.cy * look.row / 2, drawing.text.c_str(), length);
+}
+
+// ---- aircraft --------------------------------------------------------------------------
+
+void Renderer::DrawTraffic(HDC dc, const Scene& scene, const Projection& projection, const Traffic& traffic, const TagFamily* tags, TagPlaces& places,
+	const TopSkyPicture& topSky)
 {
 	SetBkMode(dc, TRANSPARENT);
 	SetTextAlign(dc, TA_LEFT | TA_TOP);
@@ -325,11 +471,12 @@ void Renderer::DrawTraffic(HDC dc, const Scene& scene, const Projection& project
 			continue;
 		if (!target.modeC && !scene.asr.showStandby)
 			continue;
-		DrawTarget(dc, scene, projection, target, tags, places);
+		DrawTarget(dc, scene, projection, target, tags, places, topSky);
 	}
 }
 
-void Renderer::DrawTarget(HDC dc, const Scene& scene, const Projection& projection, const Target& target, const TagFamily* tags, TagPlaces& places)
+void Renderer::DrawTarget(HDC dc, const Scene& scene, const Projection& projection, const Target& target, const TagFamily* tags, TagPlaces& places,
+	const TopSkyPicture& topSky)
 {
 	// A tag that was moved can be anywhere, so it shows even when its aircraft does not.
 	const POINT* const moved = tags == nullptr ? nullptr : places.OffsetOf(target.callsign);
@@ -373,6 +520,16 @@ void Renderer::DrawTarget(HDC dc, const Scene& scene, const Projection& projecti
 	else if (target.primary)
 		shape = 8;
 	DrawShape(dc, scene.symbology.Shape(shape), at.x, at.y, style.color);
+
+	// TopSky draws one over it. Packs leave one of the two blank.
+	const SymbolShape* const symbol = scene.topSky == nullptr ? nullptr : scene.topSky->SymbolOf(target);
+	if (symbol != nullptr)
+	{
+		const std::size_t number = static_cast<std::size_t>(TrackColorOf(target));
+		const Color color = number < topSky.tracks.size() && topSky.tracks[number] != kNoColor ? topSky.tracks[number] : style.color;
+		const Selected symbolPen(dc, CreatePen(PS_SOLID, 0, color), true);
+		DrawShape(dc, *symbol, at.x, at.y, color);
+	}
 
 	// Most aircraft are outside a small window. Tags take the most time, so leave out theirs.
 	if (tags == nullptr || (moved == nullptr && at.x + kClearance >= bounds.right))

@@ -5,12 +5,10 @@
 
 namespace ESMiniView
 {
-namespace
-{
 
-bool ParseStep(std::string_view text, SymbolStep& step)
+bool ParseStep(std::string_view text, char separator, SymbolStep& step)
 {
-	std::size_t end = text.find(' ');
+	std::size_t end = text.find(separator);
 	const std::string_view command = text.substr(0, end);
 	std::size_t needed = 0;
 	if (command == "MOVETO") { step.kind = SymbolStep::MoveTo; needed = 2; }
@@ -26,15 +24,13 @@ bool ParseStep(std::string_view text, SymbolStep& step)
 	while (end != std::string_view::npos)
 	{
 		text.remove_prefix(end + 1);
-		end = text.find(' ');
+		end = text.find(separator);
 		const std::string_view number = text.substr(0, end);
 		if (!number.empty())
 			step.values.push_back(ToInt(number));
 	}
 	return step.values.size() >= needed;
 }
-
-} // namespace
 
 Symbology::Symbology()
 {
@@ -64,7 +60,7 @@ bool Symbology::Load(const std::string& path)
 		else if (fields[0] == "SYMBOLITEM")
 		{
 			SymbolStep step;
-			if (symbol >= 0 && ParseStep(fields[1], step))
+			if (symbol >= 0 && ParseStep(fields[1], ' ', step))
 				m_Shapes[symbol].push_back(step);
 		}
 		else if (fields[0] == "m_ClipArea")

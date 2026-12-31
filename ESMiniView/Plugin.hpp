@@ -28,6 +28,7 @@ private:
 	virtual void RemoveWindow(ESMiniView::MiniWindow& window);
 	virtual std::string ActiveProfile();
 	virtual void RefreshTraffic();
+	virtual void RefreshSession();
 	virtual UINT TrafficDelay();
 	virtual void SelectAircraft(const std::string& callsign);
 	virtual void SettingsChanged();

@@ -11,6 +11,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
+#include <set>
 
 namespace ESMiniView
 {
@@ -48,15 +50,17 @@ const int kButtonCancel = -6;
 enum MenuCommand
 {
 	kMenuFit = 1, kMenuPick, kMenuAircraft, kMenuTags, kMenuNew, kMenuRemove, kMenuCollapse, kMenuHide,
-	kMenuRotationOfView, kMenuTagsOfView, kMenuTagsBack, kMenuGoTo, kMenuBookmark, kMenuButtons,
+	kMenuRotationOfView, kMenuTagsOfView, kMenuTagsBack, kMenuGoTo, kMenuBookmark, kMenuButtons, kMenuMapsOfTopSky,
 	kMenuWindow = 1000,		// and up, by number
 	kMenuRotation = 2000,	// and up, by degrees
 	kMenuFamily = 3000,		// and up, by place in the tag settings
-	kMenuBookmarks = 5000	// and up, by place in the list
+	kMenuBookmarks = 5000,	// and up, by place in the list
+	kMenuMaps = 10000		// and up, by number in TopSky's data
 };
 
 const double kTurnStep = 5.0;	// degrees for a notch of the wheel
 const std::size_t kMostPlaces = 300;
+const std::size_t kLongestList = 60;	// of maps, in a menu
 
 // Every open window, for the hook that follows the main window. EuroScope calls plugins and
 // dispatches messages on one thread, so this needs no lock.
@@ -178,6 +182,7 @@ MiniWindow::MiniWindow(int number, HWND owner, const WindowSettings& settings, M
 	m_Map.aircraft = settings.aircraft;
 	m_Map.tags = settings.tags;
 	m_Map.tagFamily = settings.tagFamily;
+	m_Map.SetChosenMaps(settings.maps);
 	m_Font = MakeFont(FW_NORMAL);
 	m_Bold = MakeFont(FW_SEMIBOLD);
 
@@ -213,6 +218,7 @@ WindowSettings MiniWindow::Settings() const
 	settings.aircraft = m_Map.aircraft;
 	settings.tags = m_Map.tags;
 	settings.tagFamily = m_Map.tagFamily;
+	settings.maps = m_Map.ChosenMaps();
 	settings.buttons = m_Buttons;
 	return settings;
 }
@@ -1142,6 +1148,10 @@ void MiniWindow::ShowMenu(POINT point)
 		AppendMenuA(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(TagsMenu(families)), "Tags");
 	else
 		AppendMenuA(menu, MF_STRING | MF_GRAYED, 0, "Tags");
+	if (map && m_Map.NeedsSession() && !m_Map.GetScene()->topSky->maps.empty())
+		AppendMenuA(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(MapsMenu()), "TopSky maps");
+	else
+		AppendMenuA(menu, MF_STRING | MF_GRAYED, 0, "TopSky maps");
 	AppendMenuA(menu, MF_SEPARATOR, 0, NULL);
 	AppendMenuA(menu, MF_STRING, kMenuNew, "New window");
 	if (several)
@@ -1205,8 +1215,18 @@ void MiniWindow::ShowMenu(POINT point)
 		m_Map.PutTagsBack();
 		Redraw();
 		return;
+	case kMenuMapsOfTopSky:
+		m_Map.SetChosenMaps(MapChoices());
+		break;
 	default:
-		if (command >= kMenuBookmarks)
+		if (command >= kMenuMaps)
+		{
+			const std::size_t number = static_cast<std::size_t>(command - kMenuMaps);
+			m_Map.ShowMap(number, !m_Map.IsMapShown(number));
+			Redraw();
+			Changed();
+		}
+		else if (command >= kMenuBookmarks)
 			Open(bookmarks[command - kMenuBookmarks]);
 		else if (command >= kMenuFamily)
 			ChooseTags(families[command - kMenuFamily]);
@@ -1271,6 +1291,54 @@ HMENU MiniWindow::TagsMenu(const std::vector<std::string>& families) const
 		const std::string plugin = family == nullptr ? std::string() : family->Needs();
 		AppendMenuA(menu, MF_STRING | (chosen && inUse == families[i] ? MF_CHECKED : 0), kMenuFamily + i,
 			MenuText(families[i] + (plugin.empty() ? "" : "\tmostly left out (" + plugin + ")")).c_str());
+	}
+	return menu;
+}
+
+// The folders as in TopSky's own list of maps, each with the number of its maps that show.
+HMENU MiniWindow::MapsMenu() const
+{
+	typedef std::map<std::string, std::vector<std::size_t>> Groups;
+	const std::vector<TopSkyMap>& maps = m_Map.GetScene()->topSky->maps;
+	Groups folders;
+	std::set<std::string> listed;	// a few names are there twice, and go together
+	for (std::size_t i = 0; i < maps.size(); ++i)
+		if (listed.insert(maps[i].Key()).second)
+			folders[maps[i].folder].push_back(i);
+
+	const auto attach = [&](HMENU menu, HMENU list, const std::string& name, const std::vector<std::size_t>& numbers)
+	{
+		const auto shown = std::count_if(numbers.begin(), numbers.end(), [&](std::size_t number) { return m_Map.IsMapShown(number); });
+		AppendMenuA(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(list),
+			MenuText(name + (shown == 0 ? std::string() : "\t" + std::to_string(shown) + " shown")).c_str());
+	};
+	const auto addMaps = [&](HMENU menu, const std::string& name, const std::vector<std::size_t>& numbers)
+	{
+		const HMENU list = CreatePopupMenu();
+		for (const std::size_t number : numbers)
+			AppendMenuA(list, MF_STRING | (m_Map.IsMapShown(number) ? MF_CHECKED : 0), kMenuMaps + number, MenuText(maps[number].name).c_str());
+		attach(menu, list, name, numbers);
+	};
+
+	const HMENU menu = CreatePopupMenu();
+	AppendMenuA(menu, MF_STRING | (m_Map.ChosenMaps().empty() ? MF_CHECKED : 0), kMenuMapsOfTopSky, "Those TopSky shows by itself");
+	AppendMenuA(menu, MF_SEPARATOR, 0, NULL);
+	for (const auto& folder : folders)
+	{
+		if (folder.second.size() <= kLongestList)
+		{
+			addMaps(menu, folder.first, folder.second);
+			continue;
+		}
+
+		// Too many for one list. Their names start with an airport, so make one for each.
+		Groups airports;
+		for (const std::size_t number : folder.second)
+			airports[maps[number].name.substr(0, maps[number].name.find(' '))].push_back(number);
+		const HMENU list = CreatePopupMenu();
+		for (const auto& airport : airports)
+			addMaps(list, airport.first, airport.second);
+		attach(menu, list, folder.first, folder.second);
 	}
 	return menu;
 }
@@ -1532,6 +1600,7 @@ void MiniWindow::Loaded()
 	if (!note.empty() && note != m_LastNote)
 		m_Host.Tell(StemOf(m_View) + ": " + note);
 	m_LastNote = note;
+	m_Host.RefreshSession();
 	Redraw();
 	RequestTraffic();
 }
@@ -1559,6 +1628,12 @@ void MiniWindow::SetTraffic(std::shared_ptr<const Traffic> traffic)
 	m_Map.SetTraffic(std::move(traffic));
 	Redraw();
 	UpdateWindow(m_Window);	// at once, so that the plugin can tell how long it takes
+}
+
+void MiniWindow::SetSession(const Session& session, std::time_t now)
+{
+	if (m_Map.SetSession(session, now))
+		Redraw();
 }
 
 void MiniWindow::RequestTraffic()

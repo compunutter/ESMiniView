@@ -36,6 +36,7 @@ void MapView::SetScene(std::shared_ptr<const Scene> scene, const MapPosition& po
 {
 	m_Scene = std::move(scene);
 	m_Stale = true;
+	ChooseMaps();
 	m_Fitted = true;
 	if (m_Scene == nullptr)
 	{
@@ -65,6 +66,58 @@ void MapView::SetTraffic(std::shared_ptr<const Traffic> traffic)
 		present.insert(target.callsign);
 	for (auto tag = m_Tags.moved.begin(); tag != m_Tags.moved.end();)
 		tag = present.count(tag->first) != 0 ? std::next(tag) : m_Tags.moved.erase(tag);
+}
+
+bool MapView::ChooseMaps()
+{
+	TopSkyPicture picture;
+	if (NeedsSession())
+		picture = PictureOf(*m_Scene->topSky, m_Session, m_Now != 0 ? m_Now : std::time(nullptr), m_MapChoices);
+	if (picture == m_TopSky)
+		return false;
+	m_TopSky = std::move(picture);
+	m_Stale = true;
+	return true;
+}
+
+// Called every second, but the rules know nothing shorter than a minute.
+bool MapView::SetSession(const Session& session, std::time_t now)
+{
+	if (session == m_Session && now / 60 == m_Now / 60)
+		return false;
+	m_Session = session;
+	m_Now = now;
+	return ChooseMaps();
+}
+
+// A pack may have several maps of one name with a rule each. Those count as one.
+bool MapView::IsMapShown(std::size_t map) const
+{
+	return std::any_of(m_TopSky.maps.begin(), m_TopSky.maps.end(), [&](std::size_t shown)
+	{
+		const std::vector<TopSkyMap>& maps = m_Scene->topSky->maps;
+		return shown == map || (map < maps.size() && maps[shown].name == maps[map].name && maps[shown].folder == maps[map].folder);
+	});
+}
+
+// What TopSky does by itself at the moment needs no choice, so that it can change.
+void MapView::ShowMap(std::size_t map, bool show)
+{
+	if (!NeedsSession() || map >= m_Scene->topSky->maps.size())
+		return;
+	const std::string key = m_Scene->topSky->maps[map].Key();
+	m_MapChoices.erase(key);
+	ChooseMaps();
+	if (IsMapShown(map) == show)
+		return;
+	m_MapChoices[key] = show;
+	ChooseMaps();
+}
+
+void MapView::SetChosenMaps(const MapChoices& choices)
+{
+	m_MapChoices = choices;
+	ChooseMaps();
 }
 
 std::string MapView::TagAt(int x, int y) const
@@ -320,7 +373,7 @@ void MapView::Draw(HDC dc, int left, int top)
 	const HGDIOBJ old = SelectObject(map, m_Bitmap);
 	if (m_Stale && m_Bitmap != NULL)
 	{
-		m_Renderer.DrawMap(map, *m_Scene, m_Projection);
+		m_Renderer.DrawMap(map, *m_Scene, m_Projection, m_TopSky);
 		m_Stale = false;
 	}
 	BitBlt(dc, left, top, width, height, map, 0, 0, SRCCOPY);
@@ -343,7 +396,7 @@ void MapView::Draw(HDC dc, int left, int top)
 		OffsetViewportOrgEx(dc, left, top, NULL);
 		static const TagFamily builtIn;	// without settings it draws EuroScope's own tag
 		const TagFamily* family = m_Scene->tags.Find(inUse);
-		m_Renderer.DrawTraffic(dc, *m_Scene, m_Projection, *m_Traffic, !tags ? nullptr : family != nullptr ? family : &builtIn, m_Tags);
+		m_Renderer.DrawTraffic(dc, *m_Scene, m_Projection, *m_Traffic, !tags ? nullptr : family != nullptr ? family : &builtIn, m_Tags, m_TopSky);
 	}
 	RestoreDC(dc, saved);
 }

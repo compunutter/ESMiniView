@@ -10,7 +10,7 @@ namespace ESMiniView
 
 enum class TargetState
 {
-	NonConcerned, Notified, TransferToMe, TransferFromMe, Assumed, Redundant
+	NonConcerned, Notified, Coordinated, TransferToMe, TransferFromMe, Assumed, Redundant
 };
 
 struct PastPosition
@@ -37,6 +37,8 @@ struct Target
 	bool ident = false;
 	bool primary = false;			// seen by primary radar
 	bool secondary = false;			// seen by secondary radar
+	bool modeS = false;				// and that was mode S, which sends more
+	int age = 0;					// seconds since the position came in
 
 	// From the flight plan, when there is one. EuroScope does not correlate aircraft on the
 	// ground, so only ground labels may use the plan of those that are not.

@@ -1,5 +1,7 @@
 #include "TrafficSource.hpp"
 
+#include <algorithm>
+
 namespace ESMiniView
 {
 namespace
@@ -18,8 +20,8 @@ TargetState StateOf(int state)
 {
 	switch (state)
 	{
-	case EuroScopePlugIn::FLIGHT_PLAN_STATE_NOTIFIED:
-	case EuroScopePlugIn::FLIGHT_PLAN_STATE_COORDINATED: return TargetState::Notified;
+	case EuroScopePlugIn::FLIGHT_PLAN_STATE_NOTIFIED: return TargetState::Notified;
+	case EuroScopePlugIn::FLIGHT_PLAN_STATE_COORDINATED: return TargetState::Coordinated;
 	case EuroScopePlugIn::FLIGHT_PLAN_STATE_TRANSFER_TO_ME_INITIATED: return TargetState::TransferToMe;
 	case EuroScopePlugIn::FLIGHT_PLAN_STATE_TRANSFER_FROM_ME_INITIATED: return TargetState::TransferFromMe;
 	case EuroScopePlugIn::FLIGHT_PLAN_STATE_ASSUMED: return TargetState::Assumed;
@@ -74,31 +76,67 @@ void CopyFlightPlan(const EuroScopePlugIn::CFlightPlan& plan, Target& target)
 		target.communication = communication;
 }
 
-std::vector<std::string> ActiveRunways(EuroScopePlugIn::CPlugIn& plugin)
+// Calls the given function with the airport and name of each runway that is active, and whether
+// that is for departures and for arrivals.
+template <typename Function>
+void ForActiveRunways(EuroScopePlugIn::CPlugIn& plugin, Function function)
 {
-	std::vector<std::string> active;
 	const int kind = EuroScopePlugIn::SECTOR_ELEMENT_RUNWAY;
 	for (EuroScopePlugIn::CSectorElement runway = plugin.SectorFileElementSelectFirst(kind); runway.IsValid();
 		runway = plugin.SectorFileElementSelectNext(runway, kind))
 	{
 		for (int end = 0; end < 2; ++end)
 		{
-			if (!runway.IsElementActive(true, end) && !runway.IsElementActive(false, end))
+			const bool departures = runway.IsElementActive(true, end);
+			const bool arrivals = runway.IsElementActive(false, end);
+			if (!departures && !arrivals)
 				continue;
 			const std::string airport = Text(runway.GetAirportName());	// "EGKK London Gatwick"
-			active.push_back(airport.substr(0, airport.find(' ')) + " " + Text(runway.GetRunwayName(end)));
+			function(airport.substr(0, airport.find(' ')), Text(runway.GetRunwayName(end)), departures, arrivals);
 		}
 	}
-	return active;
 }
 
 } // namespace
+
+Session CollectSession(EuroScopePlugIn::CPlugIn& plugin)
+{
+	Session session;
+	if (plugin.GetConnectionType() != EuroScopePlugIn::CONNECTION_TYPE_NO)
+	{
+		const EuroScopePlugIn::CController myself = plugin.ControllerMyself();
+		if (myself.IsValid())
+		{
+			session.callsign = Text(myself.GetCallsign());
+			session.position = Text(myself.GetPositionId());
+		}
+		if (!session.position.empty())
+			session.online.push_back(session.position);
+		for (EuroScopePlugIn::CController controller = plugin.ControllerSelectFirst(); controller.IsValid();
+			controller = plugin.ControllerSelectNext(controller))
+			if (controller.IsController() && controller.GetPositionId() != NULL && controller.GetPositionId()[0] != '\0')
+				session.online.push_back(controller.GetPositionId());
+		std::sort(session.online.begin(), session.online.end());
+		session.online.erase(std::unique(session.online.begin(), session.online.end()), session.online.end());
+	}
+	ForActiveRunways(plugin, [&](const std::string& airport, const std::string& runway, bool departures, bool arrivals)
+	{
+		if (departures)
+			session.departures.push_back(airport + runway);
+		if (arrivals)
+			session.arrivals.push_back(airport + runway);
+	});
+	return session;
+}
 
 Traffic CollectTraffic(EuroScopePlugIn::CPlugIn& plugin, const TrafficNeeds& needs)
 {
 	Traffic traffic;
 	if (needs.ground)
-		traffic.activeRunways = ActiveRunways(plugin);
+		ForActiveRunways(plugin, [&](const std::string& airport, const std::string& runway, bool, bool)
+		{
+			traffic.activeRunways.push_back(airport + " " + runway);
+		});
 
 	for (EuroScopePlugIn::CRadarTarget radar = plugin.RadarTargetSelectFirst(); radar.IsValid();
 		radar = plugin.RadarTargetSelectNext(radar))
@@ -125,6 +163,8 @@ Traffic CollectTraffic(EuroScopePlugIn::CPlugIn& plugin, const TrafficNeeds& nee
 		const int flags = position.GetRadarFlags();
 		target.primary = (flags & EuroScopePlugIn::RADAR_POSITION_PRIMARY) != 0;
 		target.secondary = (flags & (EuroScopePlugIn::RADAR_POSITION_SECONDARY_C | EuroScopePlugIn::RADAR_POSITION_SECONDARY_S)) != 0;
+		target.modeS = (flags & EuroScopePlugIn::RADAR_POSITION_SECONDARY_S) != 0;
+		target.age = position.GetReceivedTime();
 
 		for (int i = 0; i < needs.history; ++i)
 		{
